@@ -48,7 +48,7 @@ export default function Home() {
 
       {picks.length > 0 && (
         <section className="block">
-          <div className="head-row"><h2>Є на складі</h2><Link to="/catalog?stock=1">Усі в наявності</Link></div>
+          <div className="head-row"><h2>Товари в наявності</h2><Link to="/catalog?stock=1">Усі в наявності</Link></div>
           <div className="grid">{picks.map((p) => <ProductCard key={p.sku} p={p} />)}</div>
         </section>
       )}
