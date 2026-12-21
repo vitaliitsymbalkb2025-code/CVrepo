@@ -59,8 +59,8 @@ docker compose run --rm --no-deps --entrypoint python bot -m pytest -q    # bot 
 
 React + Vite + TypeScript, served by nginx at http://localhost:8080: stock, orders (status changes), production
 batches, and a chat with the agent (Так/Ні buttons for every data change). You can edit prices, minimum stock and
-stock levels, create orders and batches and move statuses in the panel; the agent can do the same through confirmed
-tools (`adjust_stock`, `update_item`, `create_batch`, `update_batch_status`, plus the earlier ones).
+stock levels, add new raw materials and products (with a recipe), create orders and batches and move statuses in the panel; the agent can do the same through confirmed
+tools (`adjust_stock`, `update_item`, `create_batch`, `update_batch_status`, `create_raw_material`, `create_product` with a recipe, plus the earlier ones).
 
 ```powershell
 # .env needs: ADMIN_PASSWORD (login) and API_SECRET_KEY (>= 16 chars, signs session tokens)

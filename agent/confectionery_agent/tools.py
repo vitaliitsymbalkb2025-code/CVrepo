@@ -106,6 +106,28 @@ class UpdateBatchStatus(Args):
     status: BatchStatus
 
 
+class CreateRawMaterial(Args):
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    unit: Annotated[str, Field(min_length=1, max_length=10)] = "kg"
+    unit_price: Money
+    min_stock: QtyNonNeg = Decimal(0)
+    stock_qty: QtyNonNeg = Decimal(0)
+
+
+class RecipeLine(Args):
+    material: Annotated[str, Field(min_length=1, max_length=120, description="raw material name")]
+    qty_per_unit: Annotated[Decimal, Field(gt=0, le=1000, max_digits=12, decimal_places=4)]
+
+
+class CreateProduct(Args):
+    sku: Annotated[str, Field(min_length=1, max_length=30, pattern=r"^[A-Za-z0-9][A-Za-z0-9-]*$")]
+    line: Annotated[str, Field(min_length=1, max_length=60)]
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+    unit: Annotated[str, Field(min_length=1, max_length=10)] = "pcs"
+    price: Money
+    recipe: Annotated[list[RecipeLine], Field(max_length=30)] = []
+
+
 @dataclass
 class Prepared:
     """A validated write action waiting for the user's Так/Ні."""
@@ -295,6 +317,40 @@ def _prepare_update(b: Backend, a: UpdateItem) -> Prepared:
     return Prepared(f"Змінити «{_label(a.kind, it)}»: " + ", ".join(parts), lambda: b.request("PATCH", path, json=body))
 
 
+def _prepare_new_raw(b: Backend, a: CreateRawMaterial) -> Prepared:
+    if any(m["name"].lower() == a.name.lower() for m in b.get("/raw-materials", limit=200)):
+        raise ToolError(f"Raw material '{a.name}' already exists")
+    body = {"name": a.name, "unit": a.unit, "unit_price": str(a.unit_price), "min_stock": str(a.min_stock),
+            "stock_qty": str(a.stock_qty)}
+    return Prepared(f"Додати сировину «{a.name}»: ціна {a.unit_price}/{a.unit}, мін. запас {a.min_stock}, "
+                    f"початковий залишок {a.stock_qty}", lambda: b.post("/raw-materials", body))
+
+
+def _prepare_new_product(b: Backend, a: CreateProduct) -> Prepared:
+    sku = a.sku.upper()
+    if any(p["sku"] == sku for p in b.get("/products", limit=200)):
+        raise ToolError(f"SKU '{sku}' already exists")
+    recipe, lines = [], []
+    for r in a.recipe:
+        m = _find_item(b, "raw_material", r.material)
+        recipe.append({"raw_material_id": m["id"], "qty_per_unit": str(r.qty_per_unit)})
+        lines.append(f"  - {m['name']}: {r.qty_per_unit} {m['unit']} на 1 {a.unit}")
+    if len({r["raw_material_id"] for r in recipe}) != len(recipe):
+        raise ToolError("Each raw material may appear only once in a recipe")
+    body = {"sku": sku, "line": a.line, "name": a.name, "unit": a.unit, "price": str(a.price)}
+
+    def run() -> Any:
+        created = b.post("/products", body)
+        if recipe:
+            created = b.request("PUT", f"/products/{created['id']}/recipe", json=recipe)
+        return created
+
+    summary = f"Додати продукт {sku} «{a.name}» ({a.line}), ціна {a.price}"
+    if lines:
+        summary += "\n  Рецептура:\n" + "\n".join(lines)
+    return Prepared(summary, run)
+
+
 def _prepare_batch(b: Backend, a: CreateBatch) -> Prepared:
     p = _find_item(b, "product", a.sku)
     body = {"product_id": p["id"], "qty": str(a.qty), "planned_date": a.planned_date}
@@ -355,6 +411,18 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          _obj({"kind": {"type": "string", "enum": ["raw_material", "product"]},
                "item": {"type": "string", "description": "Raw material name or product SKU"},
                "price": {"type": "number"}, "min_stock": {"type": "number"}}, ["kind", "item"]), prepare=_prepare_update),
+    Tool("create_raw_material", "Add a NEW raw material to the stock list (name, unit, price, min stock, optional opening "
+         "stock). Changes data: the user must confirm.", CreateRawMaterial,
+         _obj({"name": {"type": "string"}, "unit": {"type": "string", "description": "kg, l, pcs"},
+               "unit_price": {"type": "number"}, "min_stock": {"type": "number"}, "stock_qty": {"type": "number"}},
+              ["name", "unit_price"]), prepare=_prepare_new_raw),
+    Tool("create_product", "Add a NEW finished product (SKU, line, name, price) with an optional recipe "
+         "(raw material name + quantity per 1 unit). Changes data: the user must confirm.", CreateProduct,
+         _obj({"sku": {"type": "string"}, "line": {"type": "string"}, "name": {"type": "string"},
+               "unit": {"type": "string"}, "price": {"type": "number"},
+               "recipe": {"type": "array", "items": _obj({"material": {"type": "string"},
+                                                        "qty_per_unit": {"type": "number"}}, ["material", "qty_per_unit"])}},
+              ["sku", "line", "name", "price"]), prepare=_prepare_new_product),
     Tool("create_batch", "Plan ONE production batch for a product SKU (status planned). Changes data: the user must confirm.",
          CreateBatch, _obj({"sku": {"type": "string"}, "qty": {"type": "number"},
                             "planned_date": {"type": "string", "description": "YYYY-MM-DD"}}, ["sku", "qty"]),

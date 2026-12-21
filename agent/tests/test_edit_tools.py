@@ -17,10 +17,14 @@ class Shop:
         body = json.loads(r.content) if r.content else None
         self.calls.append((r.method, r.url.path, body))
         p = r.url.path
-        if p == "/raw-materials":
-            return httpx.Response(200, json=[{"id": 1, "name": "Sugar (fine)", "stock_qty": "100.000", "min_stock": "30.000", "unit_price": "28.00"}])
-        if p == "/products":
+        if p == "/raw-materials" and r.method == "GET":
+            return httpx.Response(200, json=[{"id": 1, "name": "Sugar (fine)", "unit": "kg", "stock_qty": "100.000", "min_stock": "30.000", "unit_price": "28.00"}])
+        if p == "/products" and r.method == "GET":
             return httpx.Response(200, json=[{"id": 10, "sku": "MST-1", "name": "Mastic", "price": "100.00", "stock_qty": "5.000"}])
+        if p == "/products" and r.method == "POST":
+            return httpx.Response(201, json={"id": 11, "sku": body["sku"], "name": body["name"]})
+        if p == "/raw-materials" and r.method == "POST":
+            return httpx.Response(201, json={"id": 2, "name": body["name"]})
         if p == "/batches/3":
             return httpx.Response(200, json={"id": 3, "status": "planned", "product_id": 10, "qty": "5"})
         if p.endswith("/adjust"):
@@ -29,10 +33,10 @@ class Shop:
             return httpx.Response(201, json={"id": 9})
         if p == "/audit-log":
             return httpx.Response(201, json={})
-        return httpx.Response(200, json={"id": 1, "status": "done"})
+        return httpx.Response(200, json={"id": 11, "status": "done", "name": "x", "sku": "NEW-1"})
 
     def writes(self):
-        return [c for c in self.calls if c[0] in ("POST", "PATCH") and c[1] != "/audit-log"]
+        return [c for c in self.calls if c[0] in ("POST", "PATCH", "PUT") and c[1] != "/audit-log"]
 
 
 @pytest.fixture
@@ -86,3 +90,27 @@ def test_create_batch_and_status(shop):
 def test_bad_date_and_extra_args_rejected(shop):
     a = agent_for(shop, [msg(calls=[call("create_batch", {"sku": "MST-1", "qty": 5, "planned_date": "tomorrow"})]), msg("no")])
     assert not a.ask("x").pending and shop.writes() == []
+
+
+def test_create_product_with_recipe(shop):
+    args = {"sku": "new-1", "line": "Aurora", "name": "Test", "price": 50,
+            "recipe": [{"material": "sugar", "qty_per_unit": 0.5}]}
+    a = agent_for(shop, [msg(calls=[call("create_product", args)]), msg("ok")])
+    r = a.ask("x")
+    assert "NEW-1" in r.pending[0].summary and "Sugar (fine)" in r.pending[0].summary and shop.writes() == []
+    a.resolve(True)
+    w = shop.writes()
+    assert w[0][:2] == ("POST", "/products") and w[0][2]["sku"] == "NEW-1"
+    assert w[1] == ("PUT", "/products/11/recipe", [{"raw_material_id": 1, "qty_per_unit": "0.5"}])
+
+
+def test_duplicates_refused(shop):
+    a = agent_for(shop, [msg(calls=[call("create_product", {"sku": "mst-1", "line": "x", "name": "y", "price": 1})]),
+                         msg(calls=[call("create_raw_material", {"name": "SUGAR (fine)", "unit_price": 1})]), msg("no")])
+    assert not a.ask("x").pending and shop.writes() == []
+
+
+def test_create_raw_material(shop):
+    a = agent_for(shop, [msg(calls=[call("create_raw_material", {"name": "Cocoa", "unit_price": 120, "min_stock": 5})]), msg("ok")])
+    a.ask("x")
+    assert "✅ Додано" in a.resolve(True) and shop.writes()[0][2]["name"] == "Cocoa"
