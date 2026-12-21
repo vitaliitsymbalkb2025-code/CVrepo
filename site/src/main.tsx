@@ -3,13 +3,18 @@ import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { CartProvider } from "./cart";
+import "@fontsource-variable/unbounded";
+import "@fontsource-variable/onest";
+import { WishProvider } from "./wish";
 import "./styles.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <BrowserRouter>
       <CartProvider>
-        <App />
+        <WishProvider>
+          <App />
+        </WishProvider>
       </CartProvider>
     </BrowserRouter>
   </React.StrictMode>,

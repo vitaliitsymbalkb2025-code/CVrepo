@@ -1,6 +1,29 @@
 // Texts and colours of the Aurora line. Written for this demo; nothing is copied from any real brand.
 export type Cat = "mastic" | "gel" | "dry" | "powder";
-export type Info = { title: string; color: string; colorName: string; cat: Cat; blurb: string; facts: string[] };
+export type Info = {
+  title: string; color: string; colorName: string; cat: Cat; blurb: string; facts: string[];
+  weight: string; short: string; code: string;
+};
+
+/** Mix two #rrggbb colours: t = 0 gives a, t = 1 gives b. */
+export function mix(a: string, b: string, t: number): string {
+  const p = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  const c = (i: number) => Math.round(p(a, i) + (p(b, i) - p(a, i)) * t).toString(16).padStart(2, "0");
+  return `#${c(0)}${c(1)}${c(2)}`;
+}
+export const lighten = (c: string, t: number) => mix(c, "#ffffff", t);
+export const darken = (c: string, t: number) => mix(c, "#1b1233", t);
+
+/** Small deterministic hash: demo ratings stay stable between visits without any server data. */
+export function hash(s: string): number {
+  let h = 7;
+  for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h;
+}
+export function ratingFor(sku: string): { value: number; count: number } {
+  const h = hash(sku);
+  return { value: 4.6 + (h % 4) / 10, count: 12 + (h % 47) };
+}
 
 export const CATEGORIES: { id: Cat; label: string; blurb: string }[] = [
   { id: "mastic", label: "Мастика", blurb: "Для обтягування тортів, ліплення й декору" },
@@ -12,7 +35,9 @@ export const catLabel = (c: Cat) => CATEGORIES.find((x) => x.id === c)!.label;
 
 const WEIGHT: Record<Cat, string> = { mastic: "500 г", gel: "100 мл", dry: "50 г", powder: "500 г" };
 function mk(cat: Cat, title: string, colorName: string, color: string, blurb: string, weight = WEIGHT[cat]): Info {
-  return { title, color, colorName, cat, blurb, facts: [`${cat === "gel" ? "Об'єм" : "Вага"}: ${weight}`, `Відтінок: ${colorName}`] };
+  const code = "A-" + String(hash(title) % 90 + 10);
+  return { title, color, colorName, cat, blurb, weight, code, short: title.replace(/^[^«]*«|»$/g, "").replace(/,.*$/, ""),
+    facts: [`${cat === "gel" ? "Об'єм" : "Вага"}: ${weight}`, `Відтінок: ${colorName}`] };
 }
 
 export const CONTENT: Record<string, Info> = {

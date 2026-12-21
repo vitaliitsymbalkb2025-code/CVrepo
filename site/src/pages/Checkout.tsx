@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError, money, startPayment, type Product } from "../api";
 import { useCart } from "../cart";
 import { infoFor } from "../content";
+import { savedOrders } from "../memory";
 
 export default function Checkout() {
   const { lines, clear } = useCart();
@@ -44,6 +45,7 @@ export default function Checkout() {
         note: form.note.trim() || null,
         items: lines.map((l) => ({ sku: l.sku, qty: l.qty })), // only sku + qty: the server knows the prices
       });
+      savedOrders.push({ id: res.order_id, token: res.token, total: res.total, at: new Date().toISOString() });
       clear();
       startPayment(res.checkout, navigate);
     } catch (err) {
@@ -52,15 +54,20 @@ export default function Checkout() {
     }
   }
 
-  if (lines.length === 0) return <p className="center">Кошик порожній. <Link to="/">До каталогу</Link></p>;
+  if (lines.length === 0) return <div className="empty center"><h1>Кошик порожній</h1><Link to="/catalog" className="btn">До каталогу</Link></div>;
   return (
     <>
-      <h1>Оформлення замовлення</h1>
+      <div className="page-head"><h1>Оформлення замовлення</h1></div>
+      <ol className="stepbar" aria-label="Етапи">
+        <li className="done">Кошик</li><li className="now" aria-current="step">Дані й доставка</li><li>Оплата</li><li>Статус</li>
+      </ol>
       <div className="two">
         <form onSubmit={submit} className="form">
+          <h3>Контакти</h3>
           <label>Ім'я та прізвище<input required minLength={2} maxLength={120} value={form.name} onChange={set("name")} autoComplete="name" /></label>
           <label>Email<input required type="email" maxLength={200} value={form.email} onChange={set("email")} autoComplete="email" /></label>
           <label>Телефон<input required placeholder="+380501234567" pattern="\+?[0-9 ()\-]{10,20}" value={form.phone} onChange={set("phone")} autoComplete="tel" /></label>
+          <h3>Доставка Новою Поштою</h3>
           <label>Місто (Нова Пошта)
             <input required list="cities" minLength={2} maxLength={120} value={form.city} onChange={set("city")} autoComplete="off" />
             <datalist id="cities">{cities.map((c) => <option key={c} value={c} />)}</datalist>
@@ -76,12 +83,12 @@ export default function Checkout() {
           <button disabled={busy}>{busy ? "Зачекайте…" : "Перейти до оплати"}</button>
           <small className="muted">Оплата тестова: кошти не списуються. Доставку оплачує отримувач у відділенні.</small>
         </form>
-        <aside className="summary">
+        <aside className="summary sticky">
           <h3>Ваше замовлення</h3>
           {rows.map(({ sku, qty, p }) => (
             <p key={sku} className="row"><span>{infoFor(sku, p.name).title} × {qty}</span><span>{money(qty * p.price)}</span></p>
           ))}
-          <p className="row"><strong>Разом</strong><strong>{money(total)}</strong></p>
+          <p className="row total"><strong>Разом</strong><strong>{money(total)}</strong></p>
         </aside>
       </div>
     </>

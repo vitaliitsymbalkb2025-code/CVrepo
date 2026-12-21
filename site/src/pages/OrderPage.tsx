@@ -46,13 +46,14 @@ export default function OrderPage() {
 
   return (
     <>
-      <h1>Замовлення №{order.id}</h1>
-      <p className="muted">Збережіть це посилання: за ним ви завжди побачите стан замовлення.</p>
+      <div className="page-head"><h1>Замовлення №{order.id}</h1>
+        <span className={"status-pill s-" + order.status}>{STATUS_LABEL[order.status]}</span></div>
+      <p className="muted">Збережіть це посилання: за ним ви завжди побачите стан замовлення. Воно також є в розділі <Link to="/orders">«Мої замовлення»</Link>.</p>
       {order.status === "cancelled" ? (
-        <p className="error">Замовлення скасовано.</p>
+        <p className="error banner">Замовлення скасовано.</p>
       ) : (
         <ol className="steps">
-          {STEPS.map((s, i) => <li key={s} className={i <= step ? "done" : ""}>{STATUS_LABEL[s]}</li>)}
+          {STEPS.map((s, i) => <li key={s} className={i < step ? "done" : i === step ? "now" : ""} aria-current={i === step ? "step" : undefined}>{STATUS_LABEL[s]}</li>)}
         </ol>
       )}
       <div className="two">
@@ -61,7 +62,7 @@ export default function OrderPage() {
           {order.items.map((i) => (
             <p key={i.sku} className="row"><span>{infoFor(i.sku, i.name).title} × {i.qty}</span><span>{money(i.qty * i.unit_price)}</span></p>
           ))}
-          <p className="row"><strong>Разом</strong><strong>{money(order.total)}</strong></p>
+          <p className="row total"><strong>Разом</strong><strong>{money(order.total)}</strong></p>
           {order.payment && <p>Оплата: <b>{PAYMENT_LABEL[order.payment]}</b></p>}
           {needsPayment && <button onClick={payAgain}>Сплатити</button>}
         </section>

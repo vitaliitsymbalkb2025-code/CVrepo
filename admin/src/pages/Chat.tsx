@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, ChatReply } from "../api";
+import { PageHead } from "../ui";
 
 interface Msg { role: "user" | "agent" | "system"; text: string; pending?: string[]; token?: string | null; done?: boolean }
 
@@ -11,7 +12,7 @@ export default function Chat() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [msgs, busy]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [msgs, busy]);
 
   const add = (m: Msg) => setMsgs((prev) => [...prev, m]);
   // a new question or a decision makes every older confirmation block inactive (the server enforces it too)
@@ -56,10 +57,9 @@ export default function Chat() {
 
   return (
     <div className="chat">
-      <div className="chat-head">
-        <h2>Агент</h2>
-        <button className="link" onClick={reset}>Нова розмова</button>
-      </div>
+      <PageHead title="Агент" sub="Питання про склад, замовлення й закупівлі. Зміни виконуються лише після вашого «Так».">
+        <button className="ghost" onClick={reset}>Нова розмова</button>
+      </PageHead>
       <div className="log">
         {msgs.length === 0 && (
           <p className="muted">Наприклад: «що закінчується на складі?», «чи вистачить сировини на 20 кг мастики?», «що докупити цього тижня?».

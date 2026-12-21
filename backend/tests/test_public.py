@@ -194,6 +194,19 @@ def test_webhook_rejects_garbage(anon):
     assert _webhook(anon, data, payments.sign(data)).status_code == 422
 
 
+def test_admin_order_card_has_delivery_and_payment(anon, client, aurora):
+    aurora()
+    o = place(anon)
+    card = client.get(f"/orders/{o['order_id']}").json()
+    assert card["shipment"]["city"] == "Львів" and card["shipment"]["ttn"] is None
+    assert card["payments"][0]["status"] == "pending" and card["payments"][0]["provider"] == "mock"
+    # manual orders have neither
+    cust = client.post("/customers", json={"name": "Manual", "type": "shop"}).json()
+    p = client.get("/products").json()[0]
+    m = client.post("/orders", json={"customer_id": cust["id"], "items": [{"product_id": p["id"], "qty": 1}]}).json()
+    assert m["shipment"] is None and m["payments"] == []
+
+
 # ---------------- delivery ----------------
 def test_shipping_lookup_mock(anon):
     assert "Львів" in anon.get("/public/shipping/cities", params={"q": "ль"}).json()

@@ -23,6 +23,7 @@ export default function MockPay() {
 
   return (
     <div className="pay">
+      <span className="status-pill s-new">Тестовий режим</span>
       <h1>Тестова оплата</h1>
       <p>Це імітація платіжної сторінки. Жодні реальні гроші не списуються і картки не потрібні.</p>
       {error && <p className="error">{error}</p>}

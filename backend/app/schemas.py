@@ -174,6 +174,22 @@ class OrderItemOut(Out):
     unit_price: Decimal
 
 
+class ShipmentOut(Out):
+    carrier: str
+    city: str
+    warehouse: str
+    recipient_name: str
+    recipient_phone: str
+    ttn: str | None
+
+
+class PaymentOut(Out):
+    provider: str
+    amount: Decimal
+    status: str
+    paid_at: datetime | None
+
+
 class OrderOut(Out):
     id: int
     customer_id: int
@@ -182,6 +198,8 @@ class OrderOut(Out):
     note: str | None
     created_at: datetime
     items: list[OrderItemOut]
+    shipment: ShipmentOut | None = None  # website orders only: lets the admin card show delivery and waybill
+    payments: list[PaymentOut] = []
 
     @computed_field  # type: ignore[prop-decorator]
     @property

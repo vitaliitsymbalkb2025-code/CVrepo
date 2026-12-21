@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { api, Product, RawMaterial } from "../api";
 import Dialog, { Field } from "./Dialog";
-import { money, num, useList } from "./hooks";
+import { money, num } from "./hooks";
+import { useData } from "../store";
+import { Badge, DataTable, PageHead, type Col } from "../ui";
 
 type Create = "raw" | "product";
 type Target = { kind: "raw" | "product"; mode: "edit" | "adjust"; item: RawMaterial | Product };
@@ -13,8 +15,11 @@ const REASONS = [
 ];
 
 export default function Stock() {
-  const raw = useList<RawMaterial[]>("/raw-materials?limit=200");
-  const prod = useList<Product[]>("/products?limit=200");
+  const store = useData();
+  const raw = { data: store.raw, error: store.error, reload: store.reload };
+  const prod = { data: store.products, error: store.error, reload: store.reload };
+  const [tab, setTab] = useState<"products" | "raw">("products");
+  const [onlyLow, setOnlyLow] = useState(false);
   const [target, setTarget] = useState<Target | null>(null);
   const [creating, setCreating] = useState<Create | null>(null);
   const error = raw.error || prod.error;
@@ -88,51 +93,55 @@ export default function Stock() {
     );
   }
 
-  const buttons = (kind: "raw" | "product", item: RawMaterial | Product) => (
-    <td className="actions">
-      <button onClick={() => setTarget({ kind, mode: "edit", item })}>Редагувати</button>
-      <button onClick={() => setTarget({ kind, mode: "adjust", item })}>± залишок</button>
-    </td>
+  const lowRaw = (m: RawMaterial) => Number(m.stock_qty) < Number(m.min_stock);
+  const actions = (kind: "raw" | "product", item: RawMaterial | Product) => (
+    <span className="row-actions" onClick={(e) => e.stopPropagation()}>
+      <button className="ghost" onClick={() => setTarget({ kind, mode: "edit", item })}>Редагувати</button>
+      <button className="ghost" onClick={() => setTarget({ kind, mode: "adjust", item })}>± залишок</button>
+    </span>
   );
+  const rawCols: Col<RawMaterial>[] = [
+    { key: "name", head: "Сировина", cell: (m) => <b>{m.name}</b>, sort: (m) => m.name },
+    { key: "qty", head: "Залишок", cell: (m) => {
+        const pct = Math.min(100, (Number(m.stock_qty) / Math.max(Number(m.min_stock) * 2, 1)) * 100);
+        return <span className="level"><span>{num(m.stock_qty)} {m.unit}</span><span className="meter"><i className={lowRaw(m) ? "low" : ""} style={{ width: `${pct}%` }} /></span></span>;
+      }, sort: (m) => Number(m.stock_qty) },
+    { key: "min", head: "Мін. запас", cell: (m) => `${num(m.min_stock)} ${m.unit}`, num: true, sort: (m) => Number(m.min_stock) },
+    { key: "price", head: "Ціна", cell: (m) => money(m.unit_price), num: true, sort: (m) => Number(m.unit_price) },
+    { key: "st", head: "Стан", cell: (m) => (lowRaw(m) ? <Badge status="warn" label="Закупити" /> : <Badge status="ok" label="Достатньо" />) },
+    { key: "act", head: "", cell: (m) => actions("raw", m) },
+  ];
+  const prodCols: Col<Product>[] = [
+    { key: "sku", head: "Артикул", cell: (p) => <code>{p.sku}</code>, sort: (p) => p.sku },
+    { key: "name", head: "Назва", cell: (p) => <b>{p.name}</b>, sort: (p) => p.name },
+    { key: "line", head: "Лінійка", cell: (p) => p.line, sort: (p) => p.line },
+    { key: "qty", head: "Залишок", cell: (p) => `${num(p.stock_qty)} ${p.unit}`, num: true, sort: (p) => Number(p.stock_qty) },
+    { key: "price", head: "Ціна", cell: (p) => money(p.price), num: true, sort: (p) => Number(p.price) },
+    { key: "st", head: "Стан", cell: (p) => (Number(p.stock_qty) <= 0 ? <Badge status="cancelled" label="Немає" /> : <Badge status="ok" label="В наявності" />) },
+    { key: "act", head: "", cell: (p) => actions("product", p) },
+  ];
 
   return (
     <>
       {target && dialog(target)}
       {creating && createDialog(creating)}
-      <div className="chat-head"><h2>Сировина</h2><button onClick={() => setCreating("raw")}>+ Нова сировина</button></div>
+      <PageHead title="Склад" sub="Готова продукція та сировина">
+        <button onClick={() => setCreating(tab === "raw" ? "raw" : "product")}>{tab === "raw" ? "+ Нова сировина" : "+ Новий продукт"}</button>
+      </PageHead>
       {error && <p className="error">{error}</p>}
-      <table>
-        <thead><tr><th>Назва</th><th className="n">Залишок</th><th className="n">Мін. запас</th><th className="n">Ціна</th><th /><th /></tr></thead>
-        <tbody>
-          {raw.data?.map((m) => {
-            const low = Number(m.stock_qty) < Number(m.min_stock);
-            return (
-              <tr key={m.id} className={low ? "low" : ""}>
-                <td>{m.name}</td>
-                <td className="n">{num(m.stock_qty)} {m.unit}</td>
-                <td className="n">{num(m.min_stock)} {m.unit}</td>
-                <td className="n">{money(m.unit_price)}</td>
-                <td>{low && <span className="badge warn">мало</span>}</td>
-                {buttons("raw", m)}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-
-      <div className="chat-head"><h2>Продукція</h2><button onClick={() => setCreating("product")}>+ Новий продукт</button></div>
-      <table>
-        <thead><tr><th>SKU</th><th>Лінійка</th><th>Назва</th><th className="n">Залишок</th><th className="n">Ціна</th><th /></tr></thead>
-        <tbody>
-          {prod.data?.map((p) => (
-            <tr key={p.id}>
-              <td>{p.sku}</td><td>{p.line}</td><td>{p.name}</td>
-              <td className="n">{num(p.stock_qty)} {p.unit}</td><td className="n">{money(p.price)}</td>
-              {buttons("product", p)}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="tabs" role="group" aria-label="Розділ складу">
+        <button className={tab === "products" ? "on" : ""} aria-pressed={tab === "products"} onClick={() => setTab("products")}>Продукція <i>{prod.data.length}</i></button>
+        <button className={tab === "raw" ? "on" : ""} aria-pressed={tab === "raw"} onClick={() => setTab("raw")}>Сировина <i>{raw.data.length}</i></button>
+      </div>
+      {tab === "raw" ? (
+        <DataTable rows={raw.data.filter((m) => !onlyLow || lowRaw(m))} cols={rawCols} rowKey={(m) => m.id} search={(m) => m.name} searchPlaceholder="Назва сировини"
+                   rowClass={(m) => (lowRaw(m) ? "low" : "")}
+                   toolbar={<label className="check"><input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} /> Лише нижче мінімуму</label>} />
+      ) : (
+        <DataTable rows={prod.data.filter((p) => !onlyLow || Number(p.stock_qty) <= 0)} cols={prodCols} rowKey={(p) => p.id}
+                   search={(p) => `${p.sku} ${p.name} ${p.line}`} searchPlaceholder="Артикул, назва, лінійка"
+                   toolbar={<label className="check"><input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} /> Лише без залишку</label>} />
+      )}
     </>
   );
 }

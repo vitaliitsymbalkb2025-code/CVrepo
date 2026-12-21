@@ -8,7 +8,8 @@ type CartCtx = {
   setQty: (sku: string, qty: number) => void;
   remove: (sku: string) => void;
   clear: () => void;
-  toast: { sku: string; key: number } | null;
+  drawer: boolean;
+  setDrawer: (open: boolean) => void;
 };
 
 const Ctx = createContext<CartCtx | null>(null);
@@ -28,16 +29,17 @@ function load(): CartLine[] {
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<CartLine[]>(load);
-  const [toast, setToast] = useState<{ sku: string; key: number } | null>(null);
-  useEffect(() => localStorage.setItem(KEY, JSON.stringify(lines)), [lines]);
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => { localStorage.setItem(KEY, JSON.stringify(lines)); }, [lines]);
 
   const clampQty = (q: number) => Math.min(MAX, Math.max(1, Math.floor(q) || 1));
   const value: CartCtx = {
     lines,
     count: lines.reduce((s, l) => s + l.qty, 0),
-    toast,
+    drawer,
+    setDrawer,
     add: (sku, qty = 1) => {
-      setToast({ sku, key: Date.now() });
+      setDrawer(true);
       setLines((ls) =>
         ls.some((l) => l.sku === sku)
           ? ls.map((l) => (l.sku === sku ? { ...l, qty: clampQty(l.qty + qty) } : l))
