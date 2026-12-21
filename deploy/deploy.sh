@@ -34,8 +34,8 @@ if [ ! -f "$HOME/.cvapp-seeded" ]; then
 fi
 
 # smoke tests along the real paths: admin nginx -> api, site nginx -> static
-$DC exec -T admin wget -qO- http://localhost/api/health > /dev/null
-$DC exec -T site wget -qO- http://localhost/ > /dev/null
+$DC exec -T admin wget -qO- http://127.0.0.1/api/health > /dev/null
+$DC exec -T site wget -qO- http://127.0.0.1/ > /dev/null
 
 docker image prune -f > /dev/null
 echo "Deploy OK: $(git rev-parse --short HEAD)"
