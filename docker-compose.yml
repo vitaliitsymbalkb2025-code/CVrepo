@@ -43,5 +43,17 @@ services:
     volumes:
       - ./agent:/app
 
+  # Telegram bot (long polling, no open ports). Needs TELEGRAM_BOT_TOKEN and TELEGRAM_ALLOWED_IDS in .env
+  bot:
+    build:
+      context: .                # repo root: the bot imports the agent package
+      dockerfile: bot/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      - api
+
 volumes:
   pgdata:

@@ -40,4 +40,19 @@ docker compose run --rm --entrypoint python agent -m pytest -q      # agent test
 
 Provider is switched in `.env` (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`): Gemini, Groq, Ollama, ...
 
+## Telegram bot (stage 4)
+
+The same agent behind Telegram (aiogram 3, long polling: no open ports). Security: only user IDs from
+`TELEGRAM_ALLOWED_IDS` get answers (strangers are silently ignored and logged), private chats only, the bot refuses
+to start with an empty whitelist, and every data-changing action needs a one-time inline button **Так/Ні**.
+
+```powershell
+# 1) @BotFather -> /newbot -> put the token into .env as TELEGRAM_BOT_TOKEN=...
+# 2) your ID: message the bot once, then:  docker compose logs bot   (line "Denied: telegram user id=...")
+#    put it into .env as TELEGRAM_ALLOWED_IDS=123456789 and restart the bot
+docker compose up -d --build bot
+docker compose logs -f bot
+docker compose run --rm --no-deps --entrypoint python bot -m pytest -q    # bot tests
+```
+
 All demo data is fictional.
