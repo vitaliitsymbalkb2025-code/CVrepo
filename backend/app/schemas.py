@@ -1,0 +1,253 @@
+"""Pydantic schemas. Input models forbid unknown fields and bound every number/string."""
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+
+from app.models import BatchStatus, CustomerType, OrderStatus, PurchaseStatus
+
+Qty = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=3)]
+QtyNonNeg = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=3)]
+RecipeQty = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=4)]
+Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+Name = Annotated[str, Field(min_length=1, max_length=120)]
+Email = Annotated[str, Field(max_length=200, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+
+
+class In(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class Out(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ---- suppliers ----
+class SupplierCreate(In):
+    name: Name
+    contact: str | None = Field(default=None, max_length=200)
+
+
+class SupplierUpdate(In):
+    name: Name | None = None
+    contact: str | None = Field(default=None, max_length=200)
+
+
+class SupplierOut(Out):
+    id: int
+    name: str
+    contact: str | None
+
+
+# ---- raw materials ----
+class RawMaterialCreate(In):
+    name: Name
+    unit: str = Field(min_length=1, max_length=10)
+    stock_qty: QtyNonNeg = Decimal(0)
+    min_stock: QtyNonNeg = Decimal(0)
+    unit_price: Money
+    supplier_id: int | None = None
+
+
+class RawMaterialUpdate(In):
+    """stock_qty is intentionally absent: stock changes only via /adjust (journaled)."""
+
+    name: Name | None = None
+    unit: str | None = Field(default=None, min_length=1, max_length=10)
+    min_stock: QtyNonNeg | None = None
+    unit_price: Money | None = None
+    supplier_id: int | None = None
+
+
+class RawMaterialOut(Out):
+    id: int
+    name: str
+    unit: str
+    stock_qty: Decimal
+    min_stock: Decimal
+    unit_price: Decimal
+    supplier_id: int | None
+
+
+class StockAdjust(In):
+    delta: Annotated[Decimal, Field(max_digits=12, decimal_places=3)]
+    reason: Literal["adjustment", "write_off", "purchase"] = "adjustment"
+
+    @field_validator("delta")
+    @classmethod
+    def not_zero(cls, v: Decimal) -> Decimal:
+        if v == 0:
+            raise ValueError("delta must not be zero")
+        return v
+
+
+# ---- products and recipes ----
+class ProductCreate(In):
+    sku: str = Field(min_length=1, max_length=30, pattern=r"^[A-Z0-9][A-Z0-9-]*$")
+    line: str = Field(min_length=1, max_length=60)
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+    unit: str = Field(default="pcs", min_length=1, max_length=10)
+    price: Money
+    stock_qty: QtyNonNeg = Decimal(0)
+
+
+class ProductUpdate(In):
+    line: str | None = Field(default=None, min_length=1, max_length=60)
+    name: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+    unit: str | None = Field(default=None, min_length=1, max_length=10)
+    price: Money | None = None
+
+
+class RecipeItemIn(In):
+    raw_material_id: int
+    qty_per_unit: RecipeQty
+
+
+class RecipeItemOut(Out):
+    raw_material_id: int
+    qty_per_unit: Decimal
+
+
+class ProductOut(Out):
+    id: int
+    sku: str
+    line: str
+    name: str
+    unit: str
+    price: Decimal
+    stock_qty: Decimal
+    recipe: list[RecipeItemOut]
+
+
+# ---- customers ----
+class CustomerCreate(In):
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+    type: CustomerType
+    email: Email | None = None
+    phone: str | None = Field(default=None, max_length=40)
+    city: str | None = Field(default=None, max_length=80)
+
+
+class CustomerUpdate(In):
+    name: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+    type: CustomerType | None = None
+    email: Email | None = None
+    phone: str | None = Field(default=None, max_length=40)
+    city: str | None = Field(default=None, max_length=80)
+
+
+class CustomerOut(Out):
+    id: int
+    name: str
+    type: CustomerType
+    email: str | None
+    phone: str | None
+    city: str | None
+
+
+# ---- orders ----
+class OrderItemIn(In):
+    product_id: int
+    qty: Qty
+
+
+class OrderCreate(In):
+    customer_id: int
+    source: Literal["manual", "website", "marketplace", "agent"] = "manual"
+    note: str | None = Field(default=None, max_length=1000)
+    items: list[OrderItemIn] = Field(min_length=1, max_length=100)
+
+    @field_validator("items")
+    @classmethod
+    def unique_products(cls, items: list[OrderItemIn]) -> list[OrderItemIn]:
+        ids = [i.product_id for i in items]
+        if len(ids) != len(set(ids)):
+            raise ValueError("each product may appear only once in an order")
+        return items
+
+
+class OrderItemOut(Out):
+    id: int
+    product_id: int
+    qty: Decimal
+    unit_price: Decimal
+
+
+class OrderOut(Out):
+    id: int
+    customer_id: int
+    status: OrderStatus
+    source: str
+    note: str | None
+    created_at: datetime
+    items: list[OrderItemOut]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def total(self) -> Decimal:
+        return sum((i.qty * i.unit_price for i in self.items), Decimal(0)).quantize(Decimal("0.01"))
+
+
+class OrderStatusChange(In):
+    status: OrderStatus
+
+
+# ---- production batches ----
+class BatchCreate(In):
+    product_id: int
+    qty: Qty
+    planned_date: date | None = None
+
+
+class BatchOut(Out):
+    id: int
+    product_id: int
+    qty: Decimal
+    status: BatchStatus
+    planned_date: date | None
+    finished_at: datetime | None
+
+
+class BatchStatusChange(In):
+    status: BatchStatus
+
+
+# ---- purchase requests ----
+class PurchaseCreate(In):
+    raw_material_id: int
+    qty: Qty
+    supplier_id: int | None = None  # defaults to the material's supplier
+
+
+class PurchaseOut(Out):
+    id: int
+    supplier_id: int | None
+    raw_material_id: int
+    qty: Decimal
+    status: PurchaseStatus
+    created_at: datetime
+
+
+class PurchaseStatusChange(In):
+    status: PurchaseStatus
+
+
+# ---- journals (read-only) ----
+class MovementOut(Out):
+    id: int
+    raw_material_id: int | None
+    product_id: int | None
+    delta: Decimal
+    reason: str
+    ref: str | None
+    created_at: datetime
+
+
+class AuditOut(Out):
+    id: int
+    actor: str
+    action: str
+    payload: dict | None
+    confirmed: bool | None
+    created_at: datetime
