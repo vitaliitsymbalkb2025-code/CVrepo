@@ -63,6 +63,19 @@ Repository → Settings → Secrets and variables → Actions:
 
 Each push to `main` runs all tests and builds; only if they are green does the `deploy` job SSH in and run `deploy.sh`.
 
+## Home-VM mode (what is actually running now)
+
+Same stack on a VirtualBox VM on a PC with no public IP (`MODE=vm`):
+
+- `server-setup.sh` with `MODE=vm` opens only SSH (22) in ufw and installs Tailscale. `.env` gets
+  `COMPOSE_FILE=docker-compose.prod.yml:docker-compose.vm.yml`: Caddy is switched off, admin/site/kuma listen on localhost.
+- `vm-expose.sh` publishes them with **Tailscale Funnel** (outbound tunnel, valid HTTPS certificate, nothing is
+  forwarded on the router): site `:443`, admin `:8443`, Uptime Kuma `:10000`.
+- Auto-deploy uses a **self-hosted runner** on the VM (`install-runner.sh`, label `cv-vm`) because GitHub cannot reach
+  the VM over SSH: repository variable `DEPLOY_MODE=runner`. Fork PRs need maintainer approval, so outside code never
+  runs on the VM.
+- The site is reachable only while the PC and the VM are on. The same files move to any VPS unchanged (`MODE` unset).
+
 ## Operations
 
 ```bash
