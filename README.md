@@ -1,28 +1,132 @@
-# Confectionery Inventory + AI Agent (demo project)
+# Confectionery Inventory + AI Agent
 
-Mini inventory system for a small food-ingredients factory (mastic, dyes, powdered sugar),
-operated through an AI agent (Telegram, web panel, MCP). Work in progress, built stage by stage.
+A small inventory and order system for a (fictional) food-ingredients workshop: mastic, dyes, powdered sugar.
+It is operated through an **AI agent** from Telegram, a web panel and Claude Desktop (MCP), and it has a concept
+sales site wired into the same database. Built as a demo for a DevOps / Full Stack (AI agents) role; all data is invented.
+
+**Live demo:** site https://cv-demo.tail5134a6.ts.net, admin panel `:8443` (login required), status page `:10000`.
+Video walkthrough script: [docs/video-script.md](docs/video-script.md).
+
+> Language note: code, comments and this README are in English; the agent, bot, panel and site speak Ukrainian.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    TG[Telegram bot<br/>aiogram, whitelist]
+    ADM[Admin panel<br/>React + Vite]
+    CD[Claude Desktop<br/>MCP server]
+    WEB[Sales site 'Aurora'<br/>React + Vite]
+  end
+  subgraph Agent
+    AG[Agent core<br/>fixed tools + Так/Ні confirmation]
+    LLM[(LLM via OpenAI-compatible API<br/>Gemini / Groq / Ollama)]
+  end
+  API[FastAPI + SQLAlchemy 2<br/>validation, auth, audit_log]
+  DB[(PostgreSQL 16)]
+  EXT[LiqPay sandbox · Nova Poshta · Prom.ua feed]
+  TG --> AG
+  ADM -->|/chat| AG
+  CD --> AG
+  AG <--> LLM
+  AG -->|REST only| API
+  ADM -->|/api| API
+  WEB -->|/api/public| API
+  API --> DB
+  API <--> EXT
+```
+
+Everything goes through one API. The agent has no database access and cannot run arbitrary SQL: it can only call a
+fixed set of validated tools (stock, order feasibility from recipes, purchase suggestions, production plan, sales
+report, create/update orders and batches, and so on).
+
+### Deployment
+
+```mermaid
+flowchart LR
+  I((Internet)) -->|HTTPS| TS[Tailscale Funnel]
+  TS --> N[nginx: site / admin]
+  N --> A[api + chat + bot]
+  A --> P[(Postgres)]
+  GH[GitHub push to main] --> R[self-hosted runner on the VM]
+  R -->|docker compose up| N
+  K[Uptime Kuma] -.monitors.-> N
+  C[cron: daily pg_dump] -.-> P
+```
+
+Ubuntu 24.04 VM (VirtualBox) with Docker Compose. The VM has no public IP and no open inbound ports: Tailscale Funnel
+is an outbound tunnel that terminates HTTPS. Full runbook, including the Caddy + VPS variant: [deploy/README.md](deploy/README.md).
+
+## Run it with one command
+
+You need Docker Desktop (or Docker Engine + Compose v2).
+
+```powershell
+Copy-Item .env.example .env      # edit POSTGRES_PASSWORD, API_SECRET_KEY, API_ADMIN_TOKEN, ADMIN_PASSWORD, LLM_API_KEY
+docker compose up -d --build
+```
+
+Then seed the demo data and open the apps:
+
+```powershell
+docker compose exec api python -m app.seed
+# admin panel http://localhost:8080 (ADMIN_PASSWORD) · site http://localhost:8081 · API docs http://localhost:8000/docs
+```
+
+The site works without payment or delivery keys (`PAYMENTS_MODE=mock`, `SHIPPING_MODE=mock`). The agent needs a Gemini
+key from https://aistudio.google.com/apikey in `.env` as `LLM_API_KEY`. The Telegram bot needs `TELEGRAM_BOT_TOKEN`
+and `TELEGRAM_ALLOWED_IDS`; without them only that one container stops.
+
+Tests: `docker compose exec api python -m pytest -q`, and `docker compose run --rm --no-deps --entrypoint python chat -m pytest -q`.
+
+## Repository layout
+
+| Folder | What it is |
+|---|---|
+| `backend/` | FastAPI, models, Alembic migrations, REST API, reports, tests |
+| `agent/` | Agent core, tools, LLM client, CLI, HTTP endpoint for the panel |
+| `bot/` | Telegram bot (aiogram 3) over the agent |
+| `mcp/` | MCP server for Claude Desktop / Claude Code (propose, then confirm) |
+| `admin/` | React admin panel with chat |
+| `site/` | Sales site concept "Aurora" |
+| `deploy/` | Server hardening, backup/restore, deploy scripts, Caddyfile, runner install |
+| `.github/workflows/` | CI/CD |
+
+## Security decisions
+
+- **Secrets only in `.env`** (git-ignored; `.env.example` has no values). The browser never sees API tokens or the LLM key.
+- **Agent safety:** fixed tools with schema validation, no free-form SQL; every data-changing call is only *proposed*
+  and runs after an explicit "Так" with a one-time confirmation token enforced in code, not in the prompt;
+  every call is written to `audit_log`.
+- **Access control:** API key / signed session token (HMAC-SHA256, 8 h) for the admin API, rate-limited login that
+  fails closed, Telegram whitelist (strangers are ignored and logged), private chats only.
+- **Public surface is minimal:** the site's nginx proxies only `/api/public/*`, the payment webhook and the feed;
+  prices are computed on the server; orders are visible only with an unguessable per-order token; payment callbacks
+  are signature-checked, amount-checked and idempotent; strict CSP; `noindex` on the concept site.
+- **Server:** SSH by keys only, no root login, `ufw`, `fail2ban`, automatic security updates, containers on an internal
+  network with localhost-only ports, daily `pg_dump` with 14-day retention, Uptime Kuma monitoring.
+- **Deploy pipeline:** a push to `main` runs tests and deploys through a self-hosted runner on the VM, so no SSH key
+  or server address is stored in GitHub.
+- **Privacy:** only fictional data, because a free LLM tier may use requests for training. Payments are test mode only.
+
+## What I would do next
+
+- Run the real LiqPay and Nova Poshta paths against live sandbox accounts (only the mock paths are tested end to end).
+- Move the in-memory rate limiter to Redis for more than one API instance.
+- Add roles in the admin panel (read-only vs editor) and per-user audit.
+- Off-site encrypted backups and a restore drill in CI.
+- Evaluate the agent: a fixed set of Ukrainian questions with expected tool calls, run on every model change.
+- Product pictures in the Prom.ua feed, Telegram order notifications for the back office.
 
 ## Status
 
-- [x] Stage 1: repo, Docker Compose (Postgres 16 + FastAPI), models, migrations, seed
-- [x] Stage 2: REST API + tests
-- [x] Stage 3: agent with tools (CLI)
-- [x] Stage 4: Telegram bot
-- [x] Stage 5: admin panel
-- [x] Stage 6: MCP server
-- [x] Stage 7: sales site concept + integrations
-- [x] Stage 8: VPS deploy (prepared: see [deploy/README.md](deploy/README.md); goes live once the server exists)
-- [ ] Stage 9: docs + video
+All 9 stages are done: repo and models, REST API + tests, agent, Telegram bot, admin panel, MCP server, sales site
+with integrations, deploy, docs and video.
 
-## Quick start
+---
 
-```powershell
-Copy-Item .env.example .env      # then edit POSTGRES_PASSWORD
-docker compose up -d --build
-docker compose exec api python -m app.seed
-curl http://localhost:8000/health
-```
+# Details per stage
 
 ## Agent (stage 3)
 
