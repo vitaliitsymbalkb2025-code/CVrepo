@@ -5,9 +5,19 @@ It is operated through an **AI agent** from Telegram, a web panel and Claude Des
 sales site wired into the same database. Built as a demo for a DevOps / Full Stack (AI agents) role; all data is invented.
 
 **Live demo:** site https://cv-demo.tail5134a6.ts.net, admin panel `:8443` (login required), status page `:10000`.
-Video walkthrough script: [docs/video-script.md](docs/video-script.md).
+Video walkthrough: script in [docs/video-script.md](docs/video-script.md); the motion-design video itself is built from code in [video/](video/) (Remotion).
 
 > Language note: code, comments and this README are in English; the agent, bot, panel and site speak Ukrainian.
+
+## Screenshots
+
+| Sales site (concept) | Catalog |
+|---|---|
+| ![Aurora home](docs/img/site-home.jpg) | ![Aurora catalog](docs/img/site-catalog.jpg) |
+
+| Admin dashboard | Agent proposes a change and waits for "Так" |
+|---|---|
+| ![Dashboard](docs/img/admin-dashboard.jpg) | ![Agent confirmation](docs/img/admin-agent-confirm.jpg) |
 
 ## Architecture
 
