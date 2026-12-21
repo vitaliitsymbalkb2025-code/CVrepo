@@ -12,7 +12,7 @@ operated through an AI agent (Telegram, web panel, MCP). Work in progress, built
 - [x] Stage 5: admin panel
 - [x] Stage 6: MCP server
 - [x] Stage 7: sales site concept + integrations
-- [ ] Stage 8: VPS deploy
+- [x] Stage 8: VPS deploy (prepared: see [deploy/README.md](deploy/README.md); goes live once the server exists)
 - [ ] Stage 9: docs + video
 
 ## Quick start

@@ -1,0 +1,30 @@
+# Caddy gets and renews Let's Encrypt certificates by itself and redirects HTTP -> HTTPS.
+# DOMAIN_BASE comes from .env, e.g. 203-0-113-10.sslip.io (sslip.io resolves <ip-with-dashes>.sslip.io
+# and any subdomain of it to that IP: a free domain with no registration).
+
+(security) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	encode zstd gzip
+}
+
+# Admin panel (login required). nginx inside the container proxies /api -> api and /chat -> agent.
+admin.{$DOMAIN_BASE} {
+	import security
+	reverse_proxy admin:80
+}
+
+# Public concept site. Its nginx exposes only /api/public/*, the payment webhook and the Prom.ua feed.
+shop.{$DOMAIN_BASE} {
+	import security
+	reverse_proxy site:80
+}
+
+# Uptime Kuma. Create the admin account right after the first deploy (the first visitor becomes admin).
+status.{$DOMAIN_BASE} {
+	import security
+	reverse_proxy kuma:3001
+}

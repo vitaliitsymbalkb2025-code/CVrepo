@@ -1,0 +1,116 @@
+# Production stack (VPS). Only Caddy publishes ports (80/443); everything else lives on the internal network.
+# Differences from docker-compose.yml: no source mounts, no --reload, no localhost port mappings,
+# log rotation, healthchecks, Caddy (automatic HTTPS) and Uptime Kuma.
+# Run: docker compose -f docker-compose.prod.yml up -d --build   (deploy/deploy.sh does this)
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  chat:
+    build: ./agent
+    restart: unless-stopped
+    logging: *logging
+    entrypoint: ["uvicorn", "confectionery_agent.web:create_app", "--factory", "--host", "0.0.0.0", "--port", "8001"]
+    env_file: .env
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+  bot:
+    build:
+      context: .
+      dockerfile: bot/Dockerfile
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+  admin:
+    build: ./admin
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      - api
+      - chat
+
+  site:
+    build: ./site
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      - api
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN_BASE: ${DOMAIN_BASE}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # certificates: keep them, or Let's Encrypt rate limits bite on re-deploys
+      - caddy_config:/config
+    depends_on:
+      - admin
+      - site
+      - kuma
+
+  kuma:
+    image: louislam/uptime-kuma:1
+    restart: unless-stopped
+    logging: *logging
+    volumes:
+      - kuma_data:/app/data
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+  kuma_data:
