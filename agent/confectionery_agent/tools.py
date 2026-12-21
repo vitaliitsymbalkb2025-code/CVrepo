@@ -71,6 +71,41 @@ class UpdateOrderStatus(Args):
     status: OrderStatus
 
 
+BatchStatus = Literal["planned", "in_progress", "done", "cancelled"]
+Money = Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=12, decimal_places=2)]
+QtyNonNeg = Annotated[Decimal, Field(ge=0, le=1_000_000, max_digits=12, decimal_places=3)]
+
+
+class ListBatches(Args):
+    status: BatchStatus | None = None
+    limit: Annotated[int, Field(ge=1, le=50)] = 20
+
+
+class AdjustStock(Args):
+    kind: Literal["raw_material", "product"]
+    item: Annotated[str, Field(min_length=1, max_length=160, description="raw material name, or product SKU")]
+    delta: Annotated[Decimal, Field(ge=-1_000_000, le=1_000_000, max_digits=12, decimal_places=3)]
+    reason: Literal["adjustment", "write_off", "purchase"] = "adjustment"
+
+
+class UpdateItem(Args):
+    kind: Literal["raw_material", "product"]
+    item: Annotated[str, Field(min_length=1, max_length=160)]
+    price: Money | None = None
+    min_stock: QtyNonNeg | None = None  # raw materials only
+
+
+class CreateBatch(Args):
+    sku: Sku
+    qty: Qty
+    planned_date: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+
+
+class UpdateBatchStatus(Args):
+    batch_id: Annotated[int, Field(gt=0)]
+    status: BatchStatus
+
+
 @dataclass
 class Prepared:
     """A validated write action waiting for the user's Так/Ні."""
@@ -106,6 +141,7 @@ _LINES = {
     "items": _obj({"sku": {"type": "string", "description": "Product SKU, e.g. MST-WHT-1K"},
                    "qty": {"type": "number", "description": "Quantity, > 0"}}, ["sku", "qty"]),
 }
+_BATCH_STATUS = {"type": "string", "enum": ["planned", "in_progress", "done", "cancelled"]}
 _STATUS = {"type": "string", "enum": ["new", "confirmed", "in_production", "shipped", "delivered", "cancelled"]}
 
 
@@ -202,6 +238,78 @@ def _prepare_batches(b: Backend, a: PlanProduction) -> Prepared:
     return Prepared("Створити партії виробництва (статус planned, сировина не списується до завершення):\n" + "\n".join(lines), run)
 
 
+def _list_batches(b: Backend, a: ListBatches) -> Any:
+    skus = {p["id"]: p["sku"] for p in b.get("/products", limit=200)}
+    return [{"id": x["id"], "sku": skus.get(x["product_id"], "?"), "qty": x["qty"], "status": x["status"],
+             "planned_date": x["planned_date"]} for x in b.get("/batches", status=a.status, limit=a.limit)]
+
+
+def _find_item(b: Backend, kind: str, text: str) -> dict:
+    if kind == "product":
+        hit = [p for p in b.get("/products", limit=200) if p["sku"].lower() == text.lower()]
+        if not hit:
+            raise ToolError(f"Unknown SKU '{text}'")
+        return hit[0]
+    items = b.get("/raw-materials", limit=200)
+    low = text.lower()
+    hit = [m for m in items if m["name"].lower() == low] or [m for m in items if low in m["name"].lower()]
+    if len(hit) == 1:
+        return hit[0]
+    if not hit:
+        raise ToolError(f"Raw material '{text}' not found. Known: " + ", ".join(m["name"] for m in items))
+    raise ToolError("Ambiguous raw material, candidates: " + ", ".join(m["name"] for m in hit))
+
+
+def _label(kind: str, it: dict) -> str:
+    return it["sku"] if kind == "product" else it["name"]
+
+
+def _prepare_adjust(b: Backend, a: AdjustStock) -> Prepared:
+    if a.delta == 0:
+        raise ToolError("delta must not be zero")
+    it = _find_item(b, a.kind, a.item)
+    new = Decimal(it["stock_qty"]) + a.delta
+    if new < 0:
+        raise ToolError(f"Not enough stock: have {it['stock_qty']}, change {a.delta}")
+    path = ("/products/" if a.kind == "product" else "/raw-materials/") + f"{it['id']}/adjust"
+    summary = (f"Змінити залишок «{_label(a.kind, it)}»: {it['stock_qty']} → {new} ({a.delta:+}), причина: {a.reason}")
+    return Prepared(summary, lambda: b.post(path, {"delta": str(a.delta), "reason": a.reason}))
+
+
+def _prepare_update(b: Backend, a: UpdateItem) -> Prepared:
+    if a.price is None and a.min_stock is None:
+        raise ToolError("Nothing to change: give price and/or min_stock")
+    it = _find_item(b, a.kind, a.item)
+    body: dict = {}
+    parts = []
+    if a.price is not None:
+        body["price" if a.kind == "product" else "unit_price"] = str(a.price)
+        old = it["price"] if a.kind == "product" else it["unit_price"]
+        parts.append(f"ціна {old} → {a.price}")
+    if a.min_stock is not None:
+        if a.kind != "raw_material":
+            raise ToolError("min_stock exists only for raw materials")
+        body["min_stock"] = str(a.min_stock)
+        parts.append(f"мін. запас {it['min_stock']} → {a.min_stock}")
+    path = ("/products/" if a.kind == "product" else "/raw-materials/") + str(it["id"])
+    return Prepared(f"Змінити «{_label(a.kind, it)}»: " + ", ".join(parts), lambda: b.request("PATCH", path, json=body))
+
+
+def _prepare_batch(b: Backend, a: CreateBatch) -> Prepared:
+    p = _find_item(b, "product", a.sku)
+    body = {"product_id": p["id"], "qty": str(a.qty), "planned_date": a.planned_date}
+    return Prepared(f"Створити партію: {p['sku']} {p['name']} x {a.qty}, дата {a.planned_date or 'не вказана'} "
+                    "(статус planned, сировина не списується до завершення)", lambda: b.post("/batches", body))
+
+
+def _prepare_batch_status(b: Backend, a: UpdateBatchStatus) -> Prepared:
+    x = b.get(f"/batches/{a.batch_id}")
+    summary = f"Змінити статус партії #{x['id']}: {x['status']} → {a.status}"
+    if a.status == "done":
+        summary += "\n  Увага: сировину буде списано за рецептурою, готову продукцію додано на склад."
+    return Prepared(summary, lambda: b.post(f"/batches/{a.batch_id}/status", {"status": a.status}))
+
+
 def _plan_entry(b: Backend, a: PlanProduction) -> Any:
     return _plan(b, a)
 
@@ -232,6 +340,29 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("update_order_status", "Move an order to a new status (new→confirmed→in_production→shipped→delivered, or "
          "cancelled). Changes data: the user must confirm.", UpdateOrderStatus,
          _obj({"order_id": {"type": "integer"}, "status": _STATUS}, ["order_id", "status"]), prepare=_prepare_status),
+    Tool("list_batches", "List production batches (newest first) with product SKU, quantity, status and date. "
+         "Use it to find batch ids.", ListBatches, _obj({"status": _BATCH_STATUS, "limit": {"type": "integer"}}),
+         run=_list_batches),
+    Tool("adjust_stock", "Change the stock of a raw material (by name) or a product (by SKU) by a signed delta "
+         "(+ receive, - write-off). Journaled. Changes data: the user must confirm.", AdjustStock,
+         _obj({"kind": {"type": "string", "enum": ["raw_material", "product"]},
+               "item": {"type": "string", "description": "Raw material name or product SKU"},
+               "delta": {"type": "number", "description": "Signed change, not zero"},
+               "reason": {"type": "string", "enum": ["adjustment", "write_off", "purchase"]}}, ["kind", "item", "delta"]),
+         prepare=_prepare_adjust),
+    Tool("update_item", "Change the price of a product or raw material, or the minimum stock of a raw material. "
+         "Changes data: the user must confirm.", UpdateItem,
+         _obj({"kind": {"type": "string", "enum": ["raw_material", "product"]},
+               "item": {"type": "string", "description": "Raw material name or product SKU"},
+               "price": {"type": "number"}, "min_stock": {"type": "number"}}, ["kind", "item"]), prepare=_prepare_update),
+    Tool("create_batch", "Plan ONE production batch for a product SKU (status planned). Changes data: the user must confirm.",
+         CreateBatch, _obj({"sku": {"type": "string"}, "qty": {"type": "number"},
+                            "planned_date": {"type": "string", "description": "YYYY-MM-DD"}}, ["sku", "qty"]),
+         prepare=_prepare_batch),
+    Tool("update_batch_status", "Move a batch to planned/in_progress/done/cancelled. 'done' consumes raw materials and "
+         "adds finished product. Changes data: the user must confirm.", UpdateBatchStatus,
+         _obj({"batch_id": {"type": "integer"}, "status": _BATCH_STATUS}, ["batch_id", "status"]),
+         prepare=_prepare_batch_status),
 ]}
 
 

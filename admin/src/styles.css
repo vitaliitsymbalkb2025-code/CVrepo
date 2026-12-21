@@ -42,3 +42,9 @@ tr.low { background:var(--warn); }
 .confirm { margin-top:.4rem; background:var(--warn); padding:.6rem .9rem; border-radius:10px; }
 .confirm ul { margin:.3rem 0 .6rem; padding-left:1.2rem; }
 .composer { display:flex; gap:.5rem; } .composer input { flex:1; }
+.overlay { position:fixed; inset:0; background:#0006; display:flex; align-items:center; justify-content:center; z-index:10; }
+.dialog { background:var(--card); padding:1.5rem; border-radius:10px; min-width:340px; display:flex; flex-direction:column; gap:.7rem; }
+.dialog h3 { margin:0; font-size:1.05rem; }
+.dialog label { display:flex; flex-direction:column; gap:.25rem; font-size:.88rem; color:var(--muted); }
+.dialog select { font:inherit; padding:.5rem; border:1px solid var(--line); border-radius:6px; }
+.row { display:flex; gap:.5rem; }

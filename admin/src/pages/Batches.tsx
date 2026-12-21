@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, Batch, Product } from "../api";
+import Dialog from "./Dialog";
 import { num, useList } from "./hooks";
 import { STATUS_UA } from "./Orders";
 
@@ -14,6 +15,7 @@ export default function Batches() {
   const batches = useList<Batch[]>("/batches?limit=100");
   const products = useList<Product[]>("/products?limit=200");
   const [error, setError] = useState("");
+  const [creating, setCreating] = useState(false);
   const byId = new Map(products.data?.map((p) => [p.id, p]));
 
   async function move(b: Batch, status: string) {
@@ -30,7 +32,19 @@ export default function Batches() {
 
   return (
     <>
-      <h2>Партії виробництва</h2>
+      {creating && products.data && (
+        <Dialog title="Нова партія" onClose={() => setCreating(false)}
+                fields={[
+                  { key: "product_id", label: "Продукт", type: "select", options: products.data.map((p) => ({ value: String(p.id), label: `${p.sku} · ${p.name}` })) },
+                  { key: "qty", label: "Кількість", type: "number" },
+                  { key: "planned_date", label: "Планова дата (необов'язково)", type: "date" },
+                ]}
+                onSave={async (v) => {
+                  await api.post("/batches", { product_id: Number(v.product_id), qty: v.qty, planned_date: v.planned_date || null });
+                  batches.reload();
+                }} />
+      )}
+      <div className="chat-head"><h2>Партії виробництва</h2><button onClick={() => setCreating(true)}>+ Нова партія</button></div>
       {(error || batches.error) && <p className="error">{error || batches.error}</p>}
       <table>
         <thead><tr><th>№</th><th>Продукт</th><th className="n">К-сть</th><th>Дата</th><th>Статус</th><th>Дія</th></tr></thead>

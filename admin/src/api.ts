@@ -50,6 +50,7 @@ export const api = {
   login: (password: string) => request<{ token: string }>("/api/auth/login", json({ password }), false),
   get: <T>(path: string) => request<T>(`/api${path}`),
   post: <T>(path: string, body: unknown) => request<T>(`/api${path}`, json(body)),
+  patch: <T>(path: string, body: unknown) => request<T>(`/api${path}`, { method: "PATCH", body: JSON.stringify(body) }),
   chat: <T>(path: string, body: unknown) => request<T>(`/chat${path}`, json(body)),
 };
 

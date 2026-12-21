@@ -58,7 +58,9 @@ docker compose run --rm --no-deps --entrypoint python bot -m pytest -q    # bot 
 ## Admin panel (stage 5)
 
 React + Vite + TypeScript, served by nginx at http://localhost:8080: stock, orders (status changes), production
-batches, and a chat with the agent (Так/Ні buttons for every data change).
+batches, and a chat with the agent (Так/Ні buttons for every data change). You can edit prices, minimum stock and
+stock levels, create orders and batches and move statuses in the panel; the agent can do the same through confirmed
+tools (`adjust_stock`, `update_item`, `create_batch`, `update_batch_status`, plus the earlier ones).
 
 ```powershell
 # .env needs: ADMIN_PASSWORD (login) and API_SECRET_KEY (>= 16 chars, signs session tokens)

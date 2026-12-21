@@ -131,4 +131,10 @@ class Agent:
             return f"✅ Замовлення #{result['id']}: статус тепер «{result['status']}»."
         if p.tool == "plan_production":
             return "✅ Створено партій: " + ", ".join(f"#{b['id']}" for b in result)
+        if p.tool == "create_batch":
+            return f"✅ Партію #{result['id']} створено."
+        if p.tool == "update_batch_status":
+            return f"✅ Партія #{result['id']}: статус тепер «{result['status']}»."
+        if p.tool == "adjust_stock":
+            return f"✅ Залишок змінено, тепер {result['stock_qty']}."
         return f"✅ Виконано: {p.tool}"

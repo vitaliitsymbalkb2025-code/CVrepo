@@ -9,12 +9,14 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
 from app.models import (
+    BatchStatus,
     Customer,
     CustomerType,
     Order,
     OrderItem,
     OrderStatus,
     Product,
+    ProductionBatch,
     RawMaterial,
     RecipeItem,
     StockMovement,
@@ -116,6 +118,10 @@ def seed(session: Session) -> None:
         for sku, qty in items:
             order.items.append(OrderItem(product=products[sku], qty=D(qty), unit_price=products[sku].price))
         session.add(order)
+
+    # a few batches so the production page is not empty (statuses only; stock is untouched until a batch is done)
+    for sku, qty, status in [("MST-WHT-1K", "30", BatchStatus.planned), ("GEL-BLU-100", "50", BatchStatus.planned), ("MST-RED-1K", "20", BatchStatus.in_progress)]:
+        session.add(ProductionBatch(product=products[sku], qty=D(qty), status=status))
 
     # opening balances in the stock journal, so journal and stock agree from day one
     session.flush()  # assigns primary keys
