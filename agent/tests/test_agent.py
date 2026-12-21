@@ -90,3 +90,12 @@ def test_every_schema_matches_its_model():
     for t in TOOLS.values():
         assert set(t.schema["properties"]) == set(t.model.model_fields), t.name
         assert set(t.schema["required"]) <= set(t.schema["properties"])
+
+
+def test_provider_extra_content_is_echoed_back(make_agent):
+    tc = call("get_stock", {})
+    tc.model_extra = {"extra_content": {"google": {"thought_signature": "sig"}}}
+    agent, _ = make_agent([msg(calls=[tc]), msg("ok")])
+    agent.ask("x")
+    sent = [m for m in agent.messages if m.get("tool_calls")][0]["tool_calls"][0]
+    assert sent["extra_content"]["google"]["thought_signature"] == "sig"

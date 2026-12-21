@@ -112,11 +112,15 @@ class Agent:
     def _assistant_dict(msg: Any) -> dict:
         d: dict = {"role": "assistant", "content": msg.content or ""}
         if msg.tool_calls:
-            d["tool_calls"] = [
-                {"id": tc.id or f"call_{i}", "type": "function",
-                 "function": {"name": tc.function.name, "arguments": tc.function.arguments or "{}"}}
-                for i, tc in enumerate(msg.tool_calls)
-            ]
+            d["tool_calls"] = []
+            for i, tc in enumerate(msg.tool_calls):
+                call = {"id": tc.id or f"call_{i}", "type": "function",
+                        "function": {"name": tc.function.name, "arguments": tc.function.arguments or "{}"}}
+                # Gemini 3 requires its "thought_signature" echoed back with the tool call (else HTTP 400)
+                extra = (getattr(tc, "model_extra", None) or {}).get("extra_content")
+                if extra:
+                    call["extra_content"] = extra
+                d["tool_calls"].append(call)
         return d
 
     @staticmethod
