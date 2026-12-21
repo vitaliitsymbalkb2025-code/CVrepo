@@ -15,6 +15,7 @@ from app.models import (
     Supplier,
 )
 from app.schemas import (
+    AuditCreate,
     AuditOut,
     BatchCreate,
     BatchOut,
@@ -124,3 +125,12 @@ def list_audit(session: SessionDep, action: str | None = None, limit: Limit = 50
     if action:
         stmt = stmt.where(AuditLog.action == action)
     return session.scalars(stmt.limit(limit).offset(offset)).all()
+
+
+@router.post("/audit-log", response_model=AuditOut, status_code=201, tags=["journals"])
+def write_audit(body: AuditCreate, session: SessionDep):
+    """Lets the agent / bot journal their own actions (the log is append-only: no update or delete)."""
+    row = AuditLog(**body.model_dump())
+    session.add(row)
+    session.commit()
+    return row

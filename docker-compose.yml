@@ -31,5 +31,17 @@ services:
       - "127.0.0.1:8000:8000"   # localhost only
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
+  # CLI for the agent: docker compose run --rm agent chat   (not started by "up")
+  agent:
+    build: ./agent
+    profiles: ["tools"]
+    env_file: .env
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      - api
+    volumes:
+      - ./agent:/app
+
 volumes:
   pgdata:

@@ -251,3 +251,21 @@ class AuditOut(Out):
     payload: dict | None
     confirmed: bool | None
     created_at: datetime
+
+
+class AuditCreate(In):
+    """Written by the agent / bot: who did what, with which arguments, and whether the user confirmed."""
+
+    actor: str = Field(min_length=1, max_length=60)
+    action: str = Field(min_length=1, max_length=60, pattern=r"^[a-z0-9_.:-]+$")
+    payload: dict | None = None
+    confirmed: bool | None = None
+
+
+class FeasibilityItem(In):
+    product: str = Field(min_length=1, max_length=30, description="SKU or numeric id")
+    qty: Qty
+
+
+class FeasibilityIn(In):
+    items: list[FeasibilityItem] = Field(min_length=1, max_length=50)
