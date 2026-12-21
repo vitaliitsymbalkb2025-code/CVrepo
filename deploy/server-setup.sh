@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time hardening + bootstrap of a fresh Ubuntu 22.04/24.04 VPS. Run ONCE as root:
+# One-time hardening + bootstrap of a fresh Ubuntu 22.04/24.04 VPS (x86_64 or arm64, e.g. Oracle Ampere A1). Run ONCE as root (sudo):
 #   curl -fsSL https://raw.githubusercontent.com/vitaliitsymbalkb2025-code/CVrepo/main/deploy/server-setup.sh | sudo bash
 # (or copy the file over and run it). Idempotent: safe to run again.
 #
@@ -29,10 +29,14 @@ fi
 install -d -m 700 -o "$APP_USER" -g "$APP_USER" "/home/$APP_USER/.ssh"
 AK="/home/$APP_USER/.ssh/authorized_keys"
 touch "$AK"
-# the key you gave the provider when creating the server sits in root's authorized_keys: reuse it
-if [ -s /root/.ssh/authorized_keys ]; then
-  cat /root/.ssh/authorized_keys >> "$AK"
-fi
+# Reuse the key given to the provider. Oracle/Ubuntu images keep it in /home/ubuntu (the sudo caller);
+# other providers use root. Only real key lines are copied: Oracle's root file starts with a
+# forced-command line ("Please login as ubuntu") that would break the deploy user if copied.
+for src in "/home/${SUDO_USER:-ubuntu}/.ssh/authorized_keys" /root/.ssh/authorized_keys; do
+  if [ -s "$src" ]; then
+    grep -E '^(ssh-|ecdsa-|sk-)' "$src" >> "$AK" || true
+  fi
+done
 if [ -n "${EXTRA_PUBKEY:-}" ]; then
   echo "$EXTRA_PUBKEY" >> "$AK"
 fi
@@ -63,6 +67,18 @@ sshd -t
 systemctl reload ssh 2>/dev/null || systemctl reload sshd
 
 echo "==> 4/8 firewall (ufw: 22, 80, 443)"
+# Oracle Cloud Ubuntu images ship iptables rules (/etc/iptables/rules.v4) that end with REJECT, so 80/443 stay
+# closed even when ufw allows them. Drop those REJECT lines and let ufw be the single firewall.
+# (Also open 80/443 in the VCN Security List in the Oracle console: see deploy/README.md.)
+if [ -f /etc/iptables/rules.v4 ]; then
+  cp -n /etc/iptables/rules.v4 /etc/iptables/rules.v4.orig
+  sed -i '/-j REJECT/d' /etc/iptables/rules.v4
+  iptables-restore < /etc/iptables/rules.v4
+  if [ -f /etc/iptables/rules.v6 ]; then
+    sed -i '/-j REJECT/d' /etc/iptables/rules.v6
+    ip6tables-restore < /etc/iptables/rules.v6 || true
+  fi
+fi
 ufw default deny incoming
 ufw default allow outgoing
 ufw limit 22/tcp
@@ -84,7 +100,7 @@ systemctl restart fail2ban
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
 echo "==> 6/8 swap (small VPS: image builds can run out of RAM) and Docker"
-if ! swapon --show | grep -q .; then
+if [ "$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)" -lt 3000 ] && ! swapon --show | grep -q .; then
   fallocate -l 2G /swapfile
   chmod 600 /swapfile
   mkswap /swapfile
@@ -95,6 +111,7 @@ if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://get.docker.com | sh
 fi
 usermod -aG docker "$APP_USER"
+systemctl try-restart docker   # re-creates docker's iptables chains after the rules reload above
 
 echo "==> 7/8 application checkout and .env"
 if [ -z "${DOMAIN_BASE:-}" ]; then
