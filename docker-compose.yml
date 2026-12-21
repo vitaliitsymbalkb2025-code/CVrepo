@@ -78,5 +78,14 @@ services:
     ports:
       - "127.0.0.1:8080:80"     # localhost only; HTTPS comes from Caddy at deploy time
 
+  # Public sales site (concept). Its nginx proxies ONLY /api/public/* and the payment webhook to the api.
+  site:
+    build: ./site
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8081:80"     # localhost only; HTTPS comes from Caddy at deploy time
+
 volumes:
   pgdata:

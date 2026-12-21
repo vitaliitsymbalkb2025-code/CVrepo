@@ -5,16 +5,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_session
-from app.routers import auth, catalog, production, reports, sales
+from app.routers import auth, catalog, production, public, reports, sales
 from app.services import DomainError
 
-app = FastAPI(title="Confectionery Inventory API", version="0.5.0")
+app = FastAPI(title="Confectionery Inventory API", version="0.7.0")
 
 app.include_router(auth.router)
 app.include_router(catalog.router)
 app.include_router(sales.router)
 app.include_router(production.router)
 app.include_router(reports.router)
+app.include_router(public.router)
+app.include_router(public.webhooks)
 
 
 @app.exception_handler(DomainError)

@@ -10,8 +10,8 @@ operated through an AI agent (Telegram, web panel, MCP). Work in progress, built
 - [x] Stage 3: agent with tools (CLI)
 - [x] Stage 4: Telegram bot
 - [x] Stage 5: admin panel
-- [ ] Stage 6: MCP server
-- [ ] Stage 7: sales site concept + integrations
+- [x] Stage 6: MCP server
+- [x] Stage 7: sales site concept + integrations
 - [ ] Stage 8: VPS deploy
 - [ ] Stage 9: docs + video
 
@@ -82,3 +82,31 @@ Security decisions:
   ask for confirmation too.
 
 All demo data is fictional.
+
+## Sales site concept (stage 7)
+
+"Aurora" is an invented product line; the site is a concept demo (footer on every page, `noindex`, no real brand assets).
+Open http://localhost:8081 after `docker compose up -d --build site`. The seed adds the Aurora products
+(`docker compose exec api python -m app.seed`, safe to re-run).
+
+**Flow:** site -> `POST /public/orders` (order + customer + delivery data + pending payment in the accounting DB, source `website`)
+-> checkout -> signed payment callback -> order `confirmed` -> back office moves it on (panel / agent / bot) -> on `shipped`
+a Nova Poshta waybill (TTN) is created automatically -> the customer sees status and tracking on `/order/<id>?t=<token>`.
+
+| Integration | Demo mode (no keys, default) | Real mode |
+|---|---|---|
+| Payments | `PAYMENTS_MODE=mock`: built-in test checkout that produces a correctly signed callback | `PAYMENTS_MODE=liqpay` + `LIQPAY_PUBLIC_KEY/PRIVATE_KEY`; always `sandbox=1` (test cards only) |
+| Nova Poshta | `SHIPPING_MODE=mock`: built-in city list, fake TTN, tracking follows the order status | `SHIPPING_MODE=nova_poshta` + `NP_API_KEY` and the sender refs (see `.env.example`) |
+| Prom.ua feed | `GET /feed/prom.yml` (YML, built with an XML library so text is escaped) | same |
+
+Security decisions (good interview material):
+- **Separate public API** (`/public/*`) with its own strict schemas; no API key or admin token exists in the browser bundle.
+- The site's nginx proxies **only** `/api/public/*`, the payment webhook and the feed; admin routes are not reachable through it (tested: `/api/orders` -> 404).
+- Prices and totals are computed on the server from the database; the client sends only `sku` + `qty` (unknown fields are rejected).
+- Orders are viewable only with an unguessable per-order token (same 404 for wrong id and wrong token).
+- Payment callbacks: HMAC-style signature check (SHA-1 `private + data + private`, constant-time compare), amount/currency must match the stored payment, processing is idempotent.
+- Rate limits: nginx `limit_req` + an in-memory per-IP limiter on order creation (5 per 10 min). Single-instance only; use Redis for several.
+- CSP allows form posts only to our origin and `www.liqpay.ua`.
+- Known limits: the real LiqPay and Nova Poshta paths are implemented from the public API docs but were not run against live accounts
+  (the mock paths and the request shape are covered by tests); the Prom.ua feed has no pictures (the demo art is SVG).
+

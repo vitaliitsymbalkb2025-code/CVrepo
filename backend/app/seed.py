@@ -134,6 +134,40 @@ def seed(session: Session) -> None:
     print("Seed complete.")
 
 
+# Extra products of the new "Aurora" line sold on the concept site: sku, name, price, stock, recipe [(raw, qty)]
+AURORA = [
+    ("AUR-MST-ROSE-500", "Aurora pastel mastic rose 500 g", 195, 25,
+     [("Sugar (fine)", "0.340"), ("Glucose syrup", "0.075"), ("Gelatin", "0.010"), ("Glycerin", "0.015"),
+      ("Dye base red", "0.002"), ("Packaging pack 1 kg", "1")]),
+    ("AUR-MST-MINT-500", "Aurora pastel mastic mint 500 g", 195, 12,
+     [("Sugar (fine)", "0.340"), ("Glucose syrup", "0.075"), ("Gelatin", "0.010"), ("Glycerin", "0.015"),
+      ("Dye base yellow", "0.001"), ("Dye base blue", "0.001"), ("Packaging pack 1 kg", "1")]),
+    ("AUR-GEL-PEARL-100", "Aurora pearl gel dye 100 ml", 165, 0,
+     [("Glucose syrup", "0.050"), ("Glycerin", "0.020"), ("Dye base blue", "0.010"), ("Citric acid", "0.001"),
+      ("Packaging jar 100 ml", "1")]),
+    ("AUR-DRY-GLOW-50", "Aurora glow dry dye 50 g", 120, 30,
+     [("Potato starch", "0.030"), ("Dye base yellow", "0.010"), ("Packaging jar 100 ml", "1")]),
+]
+
+
+def seed_aurora(session: Session) -> None:
+    """Idempotent: adds the Aurora products that are missing (safe to run on an already seeded database)."""
+    for sku, name, price, stock, recipe in AURORA:
+        if session.scalar(select(Product.id).where(Product.sku == sku)):
+            continue
+        product = Product(sku=sku, line="Aurora (new line)", name=name, unit="pcs", price=D(price), stock_qty=D(stock))
+        for raw_name, qty in recipe:
+            rm = session.scalar(select(RawMaterial).where(RawMaterial.name == raw_name))
+            if rm is not None:
+                product.recipe.append(RecipeItem(raw_material=rm, qty_per_unit=D(qty)))
+        session.add(product)
+        session.flush()
+        if product.stock_qty > 0:
+            session.add(StockMovement(product_id=product.id, delta=product.stock_qty, reason="opening_balance", ref="seed"))
+    session.commit()
+
+
 if __name__ == "__main__":
     with SessionLocal() as s:
         seed(s)
+        seed_aurora(s)

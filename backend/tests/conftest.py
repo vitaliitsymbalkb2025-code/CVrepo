@@ -46,6 +46,14 @@ def _clean_tables():
         conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    from app import ratelimit
+
+    ratelimit.reset()
+    yield
+
+
 @pytest.fixture
 def client():
     with TestClient(app, headers=HEADERS) as c:

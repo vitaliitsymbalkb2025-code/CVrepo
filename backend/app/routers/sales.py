@@ -13,7 +13,8 @@ from app.schemas import (
     OrderStatusChange,
 )
 from app.security import require_api_key
-from app.services import apply_patch, audit, change_order_status, get_or_404
+from app.services import Conflict, apply_patch, audit, change_order_status, get_or_404
+from app.shipping import ensure_ttn
 
 router = APIRouter(dependencies=[Depends(require_api_key)])
 
@@ -98,5 +99,22 @@ def get_order(order_id: int, session: SessionDep):
 @router.post("/orders/{order_id}/status", response_model=OrderOut, tags=["orders"])
 def set_order_status(order_id: int, body: OrderStatusChange, session: SessionDep):
     order = change_order_status(session, order_id, body.status)
+    if body.status == OrderStatus.shipped:
+        ensure_ttn(session, order)  # website orders get a Nova Poshta waybill automatically
     session.commit()
     return order
+
+
+@router.post("/orders/{order_id}/shipment/ttn", tags=["orders"])
+def create_ttn(order_id: int, session: SessionDep):
+    """Retry waybill creation (e.g. after a Nova Poshta outage during shipping)."""
+    order = get_or_404(session, Order, order_id)
+    if order.shipment is None:
+        raise Conflict("This order has no delivery data (not a website order)")
+    if order.status not in (OrderStatus.shipped, OrderStatus.delivered):
+        raise Conflict("A waybill is created only for shipped orders")
+    ttn = ensure_ttn(session, order)
+    session.commit()
+    if ttn is None:
+        raise Conflict("Could not create the waybill, see the audit log")
+    return {"order_id": order.id, "ttn": ttn}
