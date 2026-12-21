@@ -33,9 +33,17 @@ if [ ! -f "$HOME/.cvapp-seeded" ]; then
   touch "$HOME/.cvapp-seeded"
 fi
 
-# smoke tests along the real paths: admin nginx -> api, site nginx -> static
-$DC exec -T admin wget -qO- http://127.0.0.1/api/health > /dev/null
-$DC exec -T site wget -qO- http://127.0.0.1/ > /dev/null
+# smoke tests along the real paths: admin nginx -> api, site nginx -> static (retry: containers were just recreated)
+smoke() {
+  for _ in $(seq 1 15); do
+    $DC exec -T "$1" wget -qO- "$2" > /dev/null 2>&1 && return 0
+    sleep 2
+  done
+  echo "smoke test failed: $1 $2"
+  exit 1
+}
+smoke admin http://127.0.0.1/api/health
+smoke site http://127.0.0.1/
 
 docker image prune -f > /dev/null
 echo "Deploy OK: $(git rev-parse --short HEAD)"
