@@ -55,5 +55,28 @@ services:
     depends_on:
       - api
 
+  # HTTP endpoint of the agent for the admin panel (reached only through the admin proxy; port is localhost-only)
+  chat:
+    build: ./agent
+    restart: unless-stopped
+    entrypoint: ["uvicorn", "confectionery_agent.web:create_app", "--factory", "--host", "0.0.0.0", "--port", "8001"]
+    env_file: .env
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8001:8001"   # localhost only
+
+  # Admin panel (React build served by nginx; /api -> api, /chat -> chat, so the browser talks to ONE origin)
+  admin:
+    build: ./admin
+    restart: unless-stopped
+    depends_on:
+      - api
+      - chat
+    ports:
+      - "127.0.0.1:8080:80"     # localhost only; HTTPS comes from Caddy at deploy time
+
 volumes:
   pgdata:
