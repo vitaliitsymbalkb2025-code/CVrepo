@@ -66,7 +66,7 @@ export default function Checkout() {
           <h3>Контакти</h3>
           <label>Ім'я та прізвище<input required minLength={2} maxLength={120} value={form.name} onChange={set("name")} autoComplete="name" /></label>
           <label>Email<input required type="email" maxLength={200} value={form.email} onChange={set("email")} autoComplete="email" /></label>
-          <label>Телефон<input required placeholder="+380501234567" pattern="\+?[0-9 ()\-]{10,20}" value={form.phone} onChange={set("phone")} autoComplete="tel" /></label>
+          <label>Телефон<input required placeholder="+380501234567" pattern="\+?[0-9 \(\)\-]{10,20}" value={form.phone} onChange={set("phone")} autoComplete="tel" /></label>
           <h3>Доставка Новою Поштою</h3>
           <label>Місто (Нова Пошта)
             <input required list="cities" minLength={2} maxLength={120} value={form.city} onChange={set("city")} autoComplete="off" />

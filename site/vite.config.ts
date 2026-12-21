@@ -7,6 +7,8 @@ const API = process.env.API_TARGET ?? "http://127.0.0.1:8000"; // e.g. API_TARGE
 
 export default defineConfig({
   plugins: [react()],
+  // fonts stay real files: the strict CSP (default-src 'self') blocks data: URLs
+  build: { assetsInlineLimit: 0 },
   server: {
     port: 5174,
     proxy: {

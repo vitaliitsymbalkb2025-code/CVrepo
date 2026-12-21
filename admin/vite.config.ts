@@ -5,6 +5,8 @@ import { defineConfig } from "vite";
 // so there is no CORS and no backend URL (or key) inside the bundle.
 export default defineConfig({
   plugins: [react()],
+  // fonts stay real files: the strict CSP (default-src 'self') blocks data: URLs
+  build: { assetsInlineLimit: 0 },
   server: {
     port: 5173,
     proxy: {

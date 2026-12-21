@@ -38,11 +38,11 @@ main { flex: 1; width: 100%; max-width: 1240px; margin: 0 auto; padding: 20px 24
 
 /* ---------- header ---------- */
 .announce { margin: 0; background: var(--ink); color: #e8e4f6; text-align: center; font-size: 13px; padding: 7px 12px; }
-.top { display: flex; align-items: center; gap: 16px 32px; padding: 14px 24px; background: rgba(250, 249, 252, .92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 30; max-width: none; }
+.top { display: flex; align-items: center; gap: 16px clamp(14px, 2vw, 32px); padding: 14px 24px; background: rgba(250, 249, 252, .92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 30; max-width: none; }
 .logo { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-size: 22px; font-weight: 600; letter-spacing: -.03em; text-decoration: none; }
 .logo-mark { width: 24px; height: 24px; border-radius: 50% 50% 50% 4px; background: conic-gradient(#f4a6bf, #ffd978, #9bdcc3, #a8cdf6, #b3b1ee, #f4a6bf); }
 .top nav { display: flex; gap: 4px 26px; align-items: center; }
-.top nav a { text-decoration: none; padding: 6px 0; border-bottom: 2px solid transparent; font-size: 15px; }
+.top nav a { white-space: nowrap; text-decoration: none; padding: 6px 0; border-bottom: 2px solid transparent; font-size: 15px; }
 .top nav a:hover { border-color: var(--line-2); }
 .top nav a.active { border-color: var(--ink); }
 .tools { display: flex; gap: 4px; margin-left: 8px; }
