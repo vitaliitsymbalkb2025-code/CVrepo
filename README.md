@@ -110,3 +110,9 @@ Security decisions (good interview material):
 - Known limits: the real LiqPay and Nova Poshta paths are implemented from the public API docs but were not run against live accounts
   (the mock paths and the request shape are covered by tests); the Prom.ua feed has no pictures (the demo art is SVG).
 
+**Site pages (stage 7b):** home with a colour fan (shade card) as the hero, catalog with live search, category / availability
+filters and sorting (state kept in the URL, so filtered views are linkable), product pages with usage, storage and related
+products, cart, checkout, order status page, delivery & payment, about, FAQ. Search is client-side over the small catalog
+(title, shade, category, SKU; every typed word must match). Accessibility: skip link, visible focus, labelled controls,
+`prefers-reduced-motion` respected. The seed now has 12 Aurora products across 4 categories.
+
