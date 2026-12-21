@@ -1,0 +1,12 @@
+# Override for the "home VM" mode: no public IP, no ports open to the internet.
+# Tailscale Funnel (outbound tunnel, terminates HTTPS at *.ts.net) forwards to these localhost-only ports,
+# so Caddy is not needed (profile "caddy" = off). Used together with docker-compose.prod.yml via COMPOSE_FILE in .env.
+services:
+  admin:
+    ports: ["127.0.0.1:8080:80"]
+  site:
+    ports: ["127.0.0.1:8081:80"]
+  kuma:
+    ports: ["127.0.0.1:3001:3001"]
+  caddy:
+    profiles: ["caddy"]

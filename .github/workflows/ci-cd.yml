@@ -95,11 +95,13 @@ jobs:
       - run: npm run build
         working-directory: ${{ matrix.app }}
 
-  # Deploys only from main, only after every test job is green, and only once the server exists
-  # (set the repository VARIABLE DEPLOY_ENABLED=true; secrets: DEPLOY_HOST, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS).
-  deploy:
+  # Two ways to deploy, picked by the repository VARIABLE DEPLOY_MODE (unset = no deploy):
+  #   ssh    - a public VPS: the job connects over SSH (secrets DEPLOY_HOST, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS)
+  #   runner - a home VM that GitHub cannot reach: a self-hosted runner (label cv-vm) on the VM runs the script.
+  # Both run only on push to main and only after every test job is green.
+  deploy-ssh:
     needs: [backend, agent, bot, mcp, frontends]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_MODE == 'ssh'
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -116,3 +118,12 @@ jobs:
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: ssh -o StrictHostKeyChecking=yes "deploy@$DEPLOY_HOST" /opt/cvapp/deploy/deploy.sh
+
+  deploy-runner:
+    needs: [backend, agent, bot, mcp, frontends]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_MODE == 'runner'
+    runs-on: [self-hosted, cv-vm]
+    environment: production
+    steps:
+      - name: Deploy on the VM
+        run: /opt/cvapp/deploy/deploy.sh

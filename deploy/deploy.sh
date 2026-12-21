@@ -4,7 +4,12 @@
 set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/cvapp}"
 cd "$APP_DIR"
-DC="docker compose -f docker-compose.prod.yml"
+# compose files: .env may set COMPOSE_FILE (vm mode); default is the plain production stack
+if [ -z "${COMPOSE_FILE:-}" ] && [ -f .env ]; then
+  COMPOSE_FILE="$(grep -E '^COMPOSE_FILE=' .env | cut -d= -f2- || true)"
+fi
+export COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
+DC="docker compose"
 
 git fetch --quiet origin main
 git reset --hard origin/main      # the server never has local edits; .env is untracked and survives

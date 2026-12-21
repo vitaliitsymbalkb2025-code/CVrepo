@@ -7,7 +7,12 @@ if [ $# -ne 1 ] || [ ! -f "$1" ]; then
   exit 2
 fi
 cd "${APP_DIR:-/opt/cvapp}"
-DC="docker compose -f docker-compose.prod.yml"
+# compose files: .env may set COMPOSE_FILE (vm mode); default is the plain production stack
+if [ -z "${COMPOSE_FILE:-}" ] && [ -f .env ]; then
+  COMPOSE_FILE="$(grep -E '^COMPOSE_FILE=' .env | cut -d= -f2- || true)"
+fi
+export COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
+DC="docker compose"
 
 read -r -p "This REPLACES the current database with $1. Type 'yes' to continue: " ans
 [ "$ans" = "yes" ] || { echo "aborted"; exit 1; }

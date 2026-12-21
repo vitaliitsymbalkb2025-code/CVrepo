@@ -7,6 +7,7 @@
 #   DOMAIN_BASE   default: <public-ip-with-dashes>.sslip.io
 #   EXTRA_PUBKEY  one more SSH public key line to authorize for "deploy" (the GitHub Actions deploy key)
 #   REPO_URL      default: the public CVrepo
+#   MODE=vm       home VM behind Tailscale Funnel: only SSH is opened, Tailscale installed, no Caddy
 set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/vitaliitsymbalkb2025-code/CVrepo.git}"
@@ -82,8 +83,10 @@ fi
 ufw default deny incoming
 ufw default allow outgoing
 ufw limit 22/tcp
-ufw allow 80/tcp
-ufw allow 443/tcp
+if [ "${MODE:-}" != "vm" ]; then
+  ufw allow 80/tcp
+  ufw allow 443/tcp
+fi
 ufw --force enable
 
 echo "==> 5/8 fail2ban + automatic security updates"
@@ -114,7 +117,10 @@ usermod -aG docker "$APP_USER"
 systemctl try-restart docker   # re-creates docker's iptables chains after the rules reload above
 
 echo "==> 7/8 application checkout and .env"
-if [ -z "${DOMAIN_BASE:-}" ]; then
+if [ "${MODE:-}" = "vm" ]; then
+  DOMAIN_BASE="${DOMAIN_BASE:-localhost}"   # unused in vm mode: the public name comes from Tailscale (vm-expose.sh)
+  curl -fsSL https://tailscale.com/install.sh | sh
+elif [ -z "${DOMAIN_BASE:-}" ]; then
   IP="$(curl -4 -fsS https://api.ipify.org)"
   DOMAIN_BASE="$(echo "$IP" | tr . -).sslip.io"
 fi
@@ -122,7 +128,7 @@ install -d -o "$APP_USER" -g "$APP_USER" "$APP_DIR"
 if [ ! -d "$APP_DIR/.git" ]; then
   sudo -u "$APP_USER" git clone "$REPO_URL" "$APP_DIR"
 fi
-sudo -u "$APP_USER" env DOMAIN_BASE="$DOMAIN_BASE" "$APP_DIR/deploy/make-env.sh"
+sudo -u "$APP_USER" env DOMAIN_BASE="$DOMAIN_BASE" MODE="${MODE:-}" "$APP_DIR/deploy/make-env.sh"
 
 echo "==> 8/8 daily database backup (03:15)"
 install -d -o "$APP_USER" -g "$APP_USER" "$BACKUP_DIR"
@@ -136,10 +142,11 @@ cat <<EOF
 DONE. Server is hardened. From now on log in as:  ssh $APP_USER@<server-ip>   (root login is disabled)
 KEEP THIS SESSION OPEN and test the new login from another terminal before closing it.
 
-Domain base: $DOMAIN_BASE
-  https://admin.$DOMAIN_BASE   https://shop.$DOMAIN_BASE   https://status.$DOMAIN_BASE
+Mode: ${MODE:-vps}   Domain base: $DOMAIN_BASE
+(vps mode: https://admin.\$DOMAIN_BASE  https://shop.\$DOMAIN_BASE  https://status.\$DOMAIN_BASE)
 
 Next, as $APP_USER:
   nano $APP_DIR/.env          # LLM_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_IDS
   $APP_DIR/deploy/deploy.sh   # first start (builds images, takes a few minutes)
+  $APP_DIR/deploy/vm-expose.sh   # vm mode only: public HTTPS via Tailscale Funnel
 EOF

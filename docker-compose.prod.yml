@@ -92,7 +92,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      DOMAIN_BASE: ${DOMAIN_BASE}
+      DOMAIN_BASE: ${DOMAIN_BASE:-localhost}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data        # certificates: keep them, or Let's Encrypt rate limits bite on re-deploys

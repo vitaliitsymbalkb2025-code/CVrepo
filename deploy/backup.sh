@@ -6,10 +6,16 @@ BACKUP_DIR="${BACKUP_DIR:-/var/backups/cvapp}"
 KEEP_DAYS="${KEEP_DAYS:-14}"
 
 cd "$APP_DIR"
+# compose files: .env may set COMPOSE_FILE (vm mode); default is the plain production stack
+if [ -z "${COMPOSE_FILE:-}" ] && [ -f .env ]; then
+  COMPOSE_FILE="$(grep -E '^COMPOSE_FILE=' .env | cut -d= -f2- || true)"
+fi
+export COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
+DC="docker compose"
 mkdir -p "$BACKUP_DIR"
 out="$BACKUP_DIR/db-$(date +%F_%H%M).sql.gz"
 
-docker compose -f docker-compose.prod.yml exec -T db \
+$DC exec -T db \
   sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' | gzip > "$out.tmp"
 
 # a dump that is empty or not valid gzip is worse than none: fail loudly BEFORE rotating good files away
