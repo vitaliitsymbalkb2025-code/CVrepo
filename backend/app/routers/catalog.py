@@ -18,7 +18,7 @@ from app.schemas import (
     SupplierUpdate,
 )
 from app.security import require_api_key
-from app.services import Invalid, apply_patch, audit, change_stock, get_or_404
+from app.services import Invalid, adjust_stock, apply_patch, audit, change_stock, get_or_404
 
 router = APIRouter(dependencies=[Depends(require_api_key)])
 
@@ -107,8 +107,8 @@ def update_raw_material(item_id: int, body: RawMaterialUpdate, session: SessionD
 @router.post("/raw-materials/{item_id}/adjust", response_model=RawMaterialOut, tags=["raw materials"])
 def adjust_raw_material(item_id: int, body: StockAdjust, session: SessionDep):
     obj = get_or_404(session, RawMaterial, item_id, lock=True)
-    change_stock(session, obj, body.delta, body.reason, "api:adjust")
-    audit(session, "raw_material.adjust", {"id": obj.id, "delta": body.delta, "reason": body.reason})
+    delta = adjust_stock(session, obj, body)
+    audit(session, "raw_material.adjust", {"id": obj.id, "delta": delta, "reason": body.reason})
     session.commit()
     return obj
 
@@ -163,8 +163,8 @@ def update_product(product_id: int, body: ProductUpdate, session: SessionDep):
 @router.post("/products/{product_id}/adjust", response_model=ProductOut, tags=["products"])
 def adjust_product(product_id: int, body: StockAdjust, session: SessionDep):
     obj = get_or_404(session, Product, product_id, lock=True)
-    change_stock(session, obj, body.delta, body.reason, "api:adjust")
-    audit(session, "product.adjust", {"id": obj.id, "delta": body.delta, "reason": body.reason})
+    delta = adjust_stock(session, obj, body)
+    audit(session, "product.adjust", {"id": obj.id, "delta": delta, "reason": body.reason})
     session.commit()
     return obj
 

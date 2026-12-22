@@ -86,6 +86,22 @@ def change_stock(session: Session, target: RawMaterial | Product, delta: Decimal
     )
 
 
+def adjust_stock(session: Session, target: RawMaterial | Product, body) -> Decimal:
+    """Manual stock correction. Returns the applied delta (0 = nothing to do). Caller holds the row lock."""
+    if body.set_qty is not None:
+        if target.stock_qty != body.expected_qty:
+            raise Conflict(
+                f"Залишок «{target.name}» змінився, поки ви редагували: тепер {_n(target.stock_qty)}, "
+                f"а ви бачили {_n(body.expected_qty)}. Оновіть сторінку й повторіть."
+            )
+        delta = body.set_qty - target.stock_qty
+    else:
+        delta = body.delta
+    if delta != 0:
+        change_stock(session, target, delta, body.reason, "api:adjust")  # the journal always stores the difference
+    return delta
+
+
 def _check_transition(flow: dict, current, new) -> None:
     if new not in flow[current]:
         raise Conflict(f"Cannot change status from '{current.value}' to '{new.value}'")

@@ -8,12 +8,6 @@ import { Badge, DataTable, PageHead, type Col } from "../ui";
 type Create = "raw" | "product";
 type Target = { kind: "raw" | "product"; mode: "edit" | "adjust"; item: RawMaterial | Product };
 
-const REASONS = [
-  { value: "adjustment", label: "корекція (інвентаризація)" },
-  { value: "purchase", label: "надходження" },
-  { value: "write_off", label: "списання" },
-];
-
 export default function Stock() {
   const store = useData();
   const raw = { data: store.raw, error: store.error, reload: store.reload };
@@ -29,13 +23,18 @@ export default function Stock() {
     const close = () => setTarget(null);
     const done = () => { raw.reload(); prod.reload(); };
     if (t.mode === "adjust") {
+      // the user types the NEW level; the server stores the difference in the journal and rejects the save
+      // if the stock changed in the meantime (expected_qty), so nothing is silently overwritten
+      const unit = t.item.unit;
       const fields: Field[] = [
-        { key: "delta", label: "Зміна залишку (+ надійшло, − списано)", type: "number" },
-        { key: "reason", label: "Причина", type: "select", options: REASONS },
+        { key: "set_qty", label: `Новий залишок, ${unit} (зараз ${num(t.item.stock_qty)})`, type: "number", value: String(Number(t.item.stock_qty)) },
       ];
       return (
-        <Dialog title={`Залишок: ${t.item.name} (зараз ${num(t.item.stock_qty)})`} fields={fields} onClose={close}
-                onSave={async (v) => { await api.post(`${base}/${t.item.id}/adjust`, { delta: v.delta, reason: v.reason }); done(); }} />
+        <Dialog title={`Залишок: ${t.item.name}`} fields={fields} onClose={close}
+                onSave={async (v) => {
+                  await api.post(`${base}/${t.item.id}/adjust`, { set_qty: v.set_qty, expected_qty: t.item.stock_qty, reason: "adjustment" });
+                  done();
+                }} />
       );
     }
     const fields: Field[] = t.kind === "raw"
@@ -97,7 +96,7 @@ export default function Stock() {
   const actions = (kind: "raw" | "product", item: RawMaterial | Product) => (
     <span className="row-actions" onClick={(e) => e.stopPropagation()}>
       <button className="ghost" onClick={() => setTarget({ kind, mode: "edit", item })}>Редагувати</button>
-      <button className="ghost" onClick={() => setTarget({ kind, mode: "adjust", item })}>± залишок</button>
+      <button className="ghost" onClick={() => setTarget({ kind, mode: "adjust", item })}>Залишок</button>
     </span>
   );
   const rawCols: Col<RawMaterial>[] = [

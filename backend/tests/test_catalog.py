@@ -98,3 +98,29 @@ def test_delete_unused_supplier(client):
     s = client.post("/suppliers", json={"name": "Lonely"}).json()
     assert client.delete(f"/suppliers/{s['id']}").status_code == 204
     assert client.get(f"/suppliers/{s['id']}").status_code == 404
+
+
+def test_set_absolute_stock_journals_the_difference(client, make_material):
+    m = make_material(stock="10")
+    r = client.post(f"/raw-materials/{m['id']}/adjust", json={"set_qty": "7.5", "expected_qty": "10"})
+    assert r.status_code == 200 and r.json()["stock_qty"] == "7.500"
+    move = client.get("/stock-movements", params={"raw_material_id": m["id"]}).json()[0]
+    assert move["delta"] == "-2.500" and move["reason"] == "adjustment"
+
+
+def test_set_stock_rejected_if_stock_changed_meanwhile(client, make_material):
+    m = make_material(stock="10")
+    client.post(f"/raw-materials/{m['id']}/adjust", json={"delta": "-3"})  # someone else changed it
+    r = client.post(f"/raw-materials/{m['id']}/adjust", json={"set_qty": "20", "expected_qty": "10"})
+    assert r.status_code == 409 and "змінився" in r.json()["detail"]
+    assert client.get(f"/raw-materials/{m['id']}").json()["stock_qty"] == "7.000"
+
+
+def test_set_stock_same_value_is_a_noop_and_input_is_validated(client, make_material):
+    m = make_material(stock="10")
+    url = f"/raw-materials/{m['id']}/adjust"
+    assert client.post(url, json={"set_qty": "10", "expected_qty": "10"}).status_code == 200
+    assert client.get("/stock-movements", params={"raw_material_id": m["id"]}).json()[0]["reason"] == "opening_balance"
+    assert client.post(url, json={"set_qty": "5"}).status_code == 422  # expected_qty is required
+    assert client.post(url, json={"set_qty": "-1", "expected_qty": "10"}).status_code == 422
+    assert client.post(url, json={"set_qty": "5", "expected_qty": "10", "delta": "1"}).status_code == 422

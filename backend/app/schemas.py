@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from app.models import BatchStatus, CustomerType, OrderStatus, PurchaseStatus
 
@@ -71,15 +71,26 @@ class RawMaterialOut(Out):
 
 
 class StockAdjust(In):
-    delta: Annotated[Decimal, Field(max_digits=12, decimal_places=3)]
+    """Either a change (`delta`) or a new absolute level (`set_qty` + `expected_qty`).
+
+    `expected_qty` is the stock the user saw when typing the new value. If the real stock changed meanwhile
+    (an order shipped, a batch finished), the request is rejected instead of silently overwriting that change.
+    """
+
+    delta: Annotated[Decimal, Field(max_digits=12, decimal_places=3)] | None = None
+    set_qty: QtyNonNeg | None = None
+    expected_qty: QtyNonNeg | None = None
     reason: Literal["adjustment", "write_off", "purchase"] = "adjustment"
 
-    @field_validator("delta")
-    @classmethod
-    def not_zero(cls, v: Decimal) -> Decimal:
-        if v == 0:
+    @model_validator(mode="after")
+    def one_mode(self) -> "StockAdjust":
+        if (self.delta is None) == (self.set_qty is None):
+            raise ValueError("give either delta or set_qty")
+        if self.delta is not None and self.delta == 0:
             raise ValueError("delta must not be zero")
-        return v
+        if self.set_qty is not None and self.expected_qty is None:
+            raise ValueError("set_qty needs expected_qty (the stock you saw)")
+        return self
 
 
 # ---- products and recipes ----
