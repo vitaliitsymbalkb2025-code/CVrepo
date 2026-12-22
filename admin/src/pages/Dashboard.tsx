@@ -47,7 +47,7 @@ export default function Dashboard({ go }: { go: (page: string) => void }) {
   }, [orders, days, productById]);
 
   const lowRaw = raw.filter((r) => Number(r.stock_qty) < Number(r.min_stock));
-  const lowProd = products.filter((p) => Number(p.stock_qty) <= 0);
+  const lowProd = products.filter((p) => Number(p.available_qty) <= 0);
   const recent = orders.slice(0, 6);
 
   if (loading) return <p className="muted">Завантаження…</p>;

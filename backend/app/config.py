@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     # Public order creation limit per IP (in-memory, single API instance)
     public_orders_per_window: int = 5
     public_orders_window_seconds: int = 600
+    # A website order that is still unpaid after this long is cancelled, so it stops holding reserved stock
+    unpaid_order_ttl_minutes: int = 120
 
 
 settings = Settings()

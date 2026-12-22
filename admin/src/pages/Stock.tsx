@@ -115,9 +115,14 @@ export default function Stock() {
     { key: "sku", head: "Артикул", cell: (p) => <code>{p.sku}</code>, sort: (p) => p.sku },
     { key: "name", head: "Назва", cell: (p) => <b>{p.name}</b>, sort: (p) => p.name },
     { key: "line", head: "Лінійка", cell: (p) => p.line, sort: (p) => p.line },
-    { key: "qty", head: "Залишок", cell: (p) => `${num(p.stock_qty)} ${p.unit}`, num: true, sort: (p) => Number(p.stock_qty) },
+    { key: "qty", head: "На складі", cell: (p) => `${num(p.stock_qty)} ${p.unit}`, num: true, sort: (p) => Number(p.stock_qty) },
+    { key: "res", head: "Резерв", cell: (p) => (Number(p.reserved_qty) > 0 ? `${num(p.reserved_qty)} ${p.unit}` : "—"), num: true, sort: (p) => Number(p.reserved_qty) },
+    { key: "avail", head: "Доступно", cell: (p) => <b>{num(p.available_qty)} {p.unit}</b>, num: true, sort: (p) => Number(p.available_qty) },
     { key: "price", head: "Ціна", cell: (p) => money(p.price), num: true, sort: (p) => Number(p.price) },
-    { key: "st", head: "Стан", cell: (p) => (Number(p.stock_qty) <= 0 ? <Badge status="cancelled" label="Немає" /> : <Badge status="ok" label="В наявності" />) },
+    { key: "st", head: "Стан", cell: (p) => (
+        Number(p.to_produce_qty) > 0 ? <Badge status="warn" label={`Виготовити ${num(p.to_produce_qty)}`} />
+        : Number(p.available_qty) <= 0 ? <Badge status="cancelled" label={Number(p.stock_qty) > 0 ? "Усе в резерві" : "Немає"} />
+        : <Badge status="ok" label="В наявності" />) },
     { key: "act", head: "", cell: (p) => actions("product", p) },
   ];
 
@@ -138,9 +143,9 @@ export default function Stock() {
                    rowClass={(m) => (lowRaw(m) ? "low" : "")}
                    toolbar={<label className="check"><input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} /> Лише нижче мінімуму</label>} />
       ) : (
-        <DataTable rows={prod.data.filter((p) => !onlyLow || Number(p.stock_qty) <= 0)} cols={prodCols} rowKey={(p) => p.id}
+        <DataTable rows={prod.data.filter((p) => !onlyLow || Number(p.available_qty) <= 0)} cols={prodCols} rowKey={(p) => p.id}
                    search={(p) => `${p.sku} ${p.name} ${p.line}`} searchPlaceholder="Артикул, назва, лінійка"
-                   toolbar={<label className="check"><input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} /> Лише без залишку</label>} />
+                   toolbar={<label className="check"><input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} /> Лише без вільного залишку</label>} />
       )}
     </>
   );

@@ -58,6 +58,21 @@ def open_demand(session: Session) -> dict[int, Decimal]:
     return demand
 
 
+def reserved_ahead(session: Session, before_order_id: int | None = None) -> dict[int, Decimal]:
+    """product_id -> qty already promised to open orders (only orders with a lower id when before_order_id is given).
+
+    First come, first served: an earlier order has the first claim on finished stock.
+    """
+    reserved: dict[int, Decimal] = defaultdict(Decimal)
+    stmt = select(Order).where(Order.status.in_(OPEN_STATUSES))
+    if before_order_id is not None:
+        stmt = stmt.where(Order.id < before_order_id)
+    for o in session.scalars(stmt).all():
+        for it in o.items:
+            reserved[it.product_id] += it.qty
+    return reserved
+
+
 def incoming_raw(session: Session) -> dict[int, Decimal]:
     inc: dict[int, Decimal] = defaultdict(Decimal)
     rows = session.scalars(
@@ -79,23 +94,32 @@ def stock_report(session: Session, query: str | None = None, low_only: bool = Fa
         if (not q or q in r.name.lower()) and (not low_only or r.stock_qty < r.min_stock)
     ]
     prod_out = [
-        {"id": p.id, "sku": p.sku, "line": p.line, "name": p.name, "stock": _num(p.stock_qty), "price": _num(p.price)}
+        {"id": p.id, "sku": p.sku, "line": p.line, "name": p.name, "stock": _num(p.stock_qty),
+         "reserved_for_open_orders": _num(p.reserved_qty), "available": _num(max(p.stock_qty - p.reserved_qty, D0)),
+         "to_produce": _num(max(p.reserved_qty - p.stock_qty, D0)), "price": _num(p.price)}
         for p in prods
         if (not q or q in p.name.lower() or q in p.sku.lower() or q in p.line.lower())
-        and (not low_only or p.stock_qty <= 0)
+        and (not low_only or p.stock_qty - p.reserved_qty <= 0)
     ]
     return {"raw_materials": raw_out, "products": prod_out}
 
 
-def feasibility(session: Session, items: list[tuple[str | int, Decimal]]) -> dict:
-    """Can we make/ship these items with current stock? Finished goods first, then raw materials by recipe."""
+def feasibility(session: Session, items: list[tuple[str | int, Decimal]], ahead_of_order: int | None = None) -> dict:
+    """Can we make/ship these items? Finished goods first, then raw materials by recipe.
+
+    Finished stock already promised to other open orders is NOT free: for a hypothetical list that is every open
+    order, for an existing order (ahead_of_order) only the earlier ones. Without this, one pallet would be
+    "available" to every order at once.
+    """
+    reserved = reserved_ahead(session, ahead_of_order)
     need_raw: dict[int, Decimal] = defaultdict(Decimal)
     lines = []
     for ref, qty in items:
         p = find_product(session, ref)
-        from_stock = min(p.stock_qty, qty)
+        free = max(p.stock_qty - reserved[p.id], D0)
+        from_stock = min(free, qty)
         to_make = qty - from_stock
-        lines.append({"sku": p.sku, "qty": _num(qty), "from_finished_stock": _num(from_stock), "to_produce": _num(to_make),
+        lines.append({"sku": p.sku, "qty": _num(qty), "free_stock": _num(free), "from_finished_stock": _num(from_stock), "to_produce": _num(to_make),
                       "has_recipe": bool(p.recipe)})
         if to_make > 0:
             if not p.recipe:

@@ -1,9 +1,10 @@
 """Business rules. Routers stay thin; every stock change goes through change_stock()."""
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
 from typing import Any, TypeVar
 
 from fastapi.encoders import jsonable_encoder
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -11,6 +12,7 @@ from app.models import (
     BatchStatus,
     Order,
     OrderStatus,
+    Payment,
     Product,
     ProductionBatch,
     PurchaseRequest,
@@ -40,6 +42,11 @@ class Conflict(DomainError):
 
 class Invalid(DomainError):
     status_code = 422
+
+
+def _n(x: Decimal) -> str:
+    """12.500 -> '12.5' for human-readable messages."""
+    return format(x.normalize(), "f")
 
 
 def get_or_404(session: Session, model: type[T], obj_id: int, *, lock: bool = False) -> T:
@@ -116,10 +123,43 @@ def change_order_status(session: Session, order_id: int, new: OrderStatus) -> Or
         # sorted by id: consistent lock order prevents deadlocks between concurrent orders
         for item in sorted(order.items, key=lambda i: i.product_id):
             product = get_or_404(session, Product, item.product_id, lock=True)
+            if product.stock_qty < item.qty:
+                raise Conflict(
+                    f"Недостатньо на складі «{product.name}»: є {_n(product.stock_qty)}, потрібно {_n(item.qty)}. "
+                    "Створіть партію у розділі «Виробництво» або виправте залишок на «Складі»."
+                )
             change_stock(session, product, -item.qty, "sale", f"order:{order.id}")
+    if new == OrderStatus.cancelled:
+        # money taken for an order that will not be fulfilled must not be forgotten: flag it for a refund
+        paid = [p for p in order.payments if p.status == "paid"]
+        for payment in paid:
+            payment.status = "refund_needed"
+        if paid:
+            audit(session, "order.cancelled_paid", {"order_id": order.id, "refund": str(sum(p.amount for p in paid))})
     order.status = new
     audit(session, "order.status", {"order_id": order.id, "from": old, "to": new})
     return order
+
+
+def expire_unpaid_orders(session: Session, ttl_minutes: int) -> int:
+    """Cancel website orders that were never paid within the TTL, releasing their reservation.
+
+    Without this, anyone could place orders and never pay, keeping stock "reserved" forever. Runs lazily
+    (when the catalog is read or an order is placed), so no background worker is needed.
+    Returns how many orders were cancelled.
+    """
+    cutoff = datetime.now(UTC) - timedelta(minutes=ttl_minutes)
+    stale = session.scalars(
+        select(Order)
+        .where(Order.source == "website", Order.status == OrderStatus.new, Order.created_at < cutoff)
+        .where(~Order.payments.any(Payment.status == "paid"))
+    ).all()
+    for order in stale:
+        change_order_status(session, order.id, OrderStatus.cancelled)
+        audit(session, "order.expired", {"order_id": order.id, "ttl_minutes": ttl_minutes}, actor="system")
+    if stale:
+        session.commit()
+    return len(stale)
 
 
 def change_batch_status(session: Session, batch_id: int, new: BatchStatus) -> ProductionBatch:
@@ -135,6 +175,11 @@ def change_batch_status(session: Session, batch_id: int, new: BatchStatus) -> Pr
             # round UP: never under-consume raw material
             need = (item.qty_per_unit * batch.qty).quantize(Decimal("0.001"), rounding=ROUND_CEILING)
             material = get_or_404(session, RawMaterial, item.raw_material_id, lock=True)
+            if material.stock_qty < need:
+                raise Conflict(
+                    f"Недостатньо сировини «{material.name}»: є {_n(material.stock_qty)}, потрібно {_n(need)} {material.unit}. "
+                    "Поповніть склад або зменште партію."
+                )
             change_stock(session, material, -need, "production_use", ref)
         change_stock(session, product, batch.qty, "production_output", ref)
         batch.finished_at = datetime.now(UTC)

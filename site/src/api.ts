@@ -12,7 +12,7 @@ export type OrderView = {
   created_at: string;
   items: { sku: string; name: string; qty: number; unit_price: number }[];
   total: number;
-  payment: "pending" | "paid" | "failed" | null;
+  payment: "pending" | "paid" | "failed" | "refund_needed" | null;
   shipment: { city: string; warehouse: string; ttn: string | null } | null;
 };
 

@@ -57,7 +57,7 @@ export const api = {
 
 // ---- types (Decimal values arrive as strings: keep them as strings, format only for display) ----
 export interface RawMaterial { id: number; name: string; unit: string; stock_qty: string; min_stock: string; unit_price: string }
-export interface Product { id: number; sku: string; line: string; name: string; unit: string; price: string; stock_qty: string }
+export interface Product { id: number; sku: string; line: string; name: string; unit: string; price: string; stock_qty: string; reserved_qty: string; available_qty: string; to_produce_qty: string }
 export interface Customer { id: number; name: string; type: string; email: string | null; phone: string | null; city: string | null }
 export interface OrderItem { id: number; product_id: number; qty: string; unit_price: string }
 export interface Shipment { carrier: string; city: string; warehouse: string; recipient_name: string; recipient_phone: string; ttn: string | null }

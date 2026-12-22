@@ -24,7 +24,7 @@ from app.deps import SessionDep
 from app.models import Customer, CustomerType, Order, OrderItem, OrderStatus, Payment, Product, Shipment
 from app.ratelimit import limiter
 from app.schemas import Email, In
-from app.services import Conflict, DomainError, NotFound, audit
+from app.services import Conflict, DomainError, NotFound, audit, expire_unpaid_orders
 
 router = APIRouter(prefix="/public", tags=["public"])
 webhooks = APIRouter(prefix="/webhooks", tags=["webhooks"])
@@ -64,8 +64,9 @@ def _load_order(session, order_id: int, token: str) -> Order:
 # ---------------- catalog ----------------
 @router.get("/products", dependencies=[read_limit])
 def products(session: SessionDep):
+    expire_unpaid_orders(session, settings.unpaid_order_ttl_minutes)  # frees stock held by abandoned carts
     return [
-        {"sku": p.sku, "name": p.name, "line": p.line, "price": p.price, "unit": p.unit, "in_stock": p.stock_qty > 0}
+        {"sku": p.sku, "name": p.name, "line": p.line, "price": p.price, "unit": p.unit, "in_stock": p.stock_qty - p.reserved_qty > 0}
         for p in _site_products(session)
     ]
 
@@ -102,6 +103,7 @@ def _bad_gateway(exc: Exception) -> BadGateway:
     dependencies=[Depends(limiter("public-orders", settings.public_orders_per_window, settings.public_orders_window_seconds))],
 )
 def create_order(body: PublicOrderCreate, session: SessionDep):
+    expire_unpaid_orders(session, settings.unpaid_order_ttl_minutes)
     skus = [i.sku for i in body.items]
     if len(skus) != len(set(skus)):
         raise Conflict("each product may appear only once in an order")
@@ -221,13 +223,14 @@ def prom_feed(session: SessionDep):
     ET.SubElement(categories, "category", id="1").text = "Aurora"
     offers = ET.SubElement(shop, "offers")
     for p in _site_products(session):
-        offer = ET.SubElement(offers, "offer", id=p.sku, available="true" if p.stock_qty > 0 else "false")
+        available = max(p.stock_qty - p.reserved_qty, 0)  # what is not already promised to open orders
+        offer = ET.SubElement(offers, "offer", id=p.sku, available="true" if available > 0 else "false")
         ET.SubElement(offer, "url").text = f"{settings.site_url}/product/{p.sku}"
         ET.SubElement(offer, "price").text = f"{p.price:.2f}"
         ET.SubElement(offer, "currencyId").text = "UAH"
         ET.SubElement(offer, "categoryId").text = "1"
         ET.SubElement(offer, "name").text = p.name
         ET.SubElement(offer, "vendor").text = "Aurora concept"
-        ET.SubElement(offer, "stock_quantity").text = str(int(p.stock_qty))
+        ET.SubElement(offer, "stock_quantity").text = str(int(available))
     xml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     return Response(content=xml, media_type="application/xml")

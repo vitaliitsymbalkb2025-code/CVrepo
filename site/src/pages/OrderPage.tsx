@@ -4,7 +4,7 @@ import { api, ApiError, money, startPayment, type OrderView, type Tracking } fro
 import { infoFor, STATUS_LABEL } from "../content";
 
 const STEPS = ["new", "confirmed", "in_production", "shipped", "delivered"] as const;
-const PAYMENT_LABEL = { pending: "Очікує оплати", paid: "Оплачено (тест)", failed: "Оплата не пройшла" } as const;
+const PAYMENT_LABEL = { pending: "Очікує оплати", paid: "Оплачено (тест)", failed: "Оплата не пройшла", refund_needed: "Оплату буде повернено" } as const;
 
 export default function OrderPage() {
   const id = Number(useParams().id);

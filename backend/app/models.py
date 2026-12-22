@@ -18,8 +18,9 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    select,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from app.db import Base
 
@@ -257,3 +258,19 @@ class AuditLog(Base):
     payload: Mapped[dict | None] = mapped_column(JSON)
     confirmed: Mapped[bool | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---- stock reservation ----
+# An open order (new / confirmed / in_production) reserves its items. Stock itself is still deducted only at
+# "shipped". Reserved quantity is DERIVED from the open orders, never stored: it cannot drift out of sync, and
+# cancelling or shipping an order releases it automatically.
+OPEN_ORDER_STATUSES = (OrderStatus.new, OrderStatus.confirmed, OrderStatus.in_production)
+
+Product.reserved_qty = column_property(  # type: ignore[attr-defined]
+    select(func.coalesce(func.sum(OrderItem.qty), 0))
+    .join(Order, Order.id == OrderItem.order_id)
+    .where(OrderItem.product_id == Product.id, Order.status.in_(OPEN_ORDER_STATUSES))
+    .correlate_except(OrderItem, Order)
+    .scalar_subquery(),
+    deferred=False,
+)

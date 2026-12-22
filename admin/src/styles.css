@@ -197,3 +197,5 @@ tr.low td { background: #fff8e8; }
   input.search { min-width: 0; flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.stock-ok { color: var(--ok, #2e7d4f); } .stock-short { color: var(--warn, #b26a00); }

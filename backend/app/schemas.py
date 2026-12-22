@@ -117,7 +117,20 @@ class ProductOut(Out):
     unit: str
     price: Decimal
     stock_qty: Decimal
+    reserved_qty: Decimal  # qty in open orders (not shipped yet)
     recipe: list[RecipeItemOut]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def available_qty(self) -> Decimal:
+        """What can still be promised to a new customer. Never negative: the shortfall is `to_produce_qty`."""
+        return max(self.stock_qty - self.reserved_qty, Decimal(0))
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def to_produce_qty(self) -> Decimal:
+        """Open orders exceed stock by this much: a production batch is needed."""
+        return max(self.reserved_qty - self.stock_qty, Decimal(0))
 
 
 # ---- customers ----

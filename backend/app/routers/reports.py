@@ -26,7 +26,7 @@ def feasibility(body: FeasibilityIn, session: SessionDep):
 @router.get("/feasibility/order/{order_id}")
 def order_feasibility(order_id: int, session: SessionDep):
     order = get_or_404(session, Order, order_id)
-    result = reports.feasibility(session, [(i.product_id, i.qty) for i in order.items])
+    result = reports.feasibility(session, [(i.product_id, i.qty) for i in order.items], ahead_of_order=order.id)
     return {"order_id": order.id, "status": order.status, **result}
 
 

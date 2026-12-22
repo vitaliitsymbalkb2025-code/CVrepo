@@ -107,6 +107,11 @@ def process_callback(session: Session, data: str, signature: str) -> Payment:
         order = session.get(Order, payment.order_id, with_for_update=True)
         if order is not None and order.status == OrderStatus.new:
             change_order_status(session, order.id, OrderStatus.confirmed)  # paid -> confirmed
+        elif order is not None and order.status == OrderStatus.cancelled:
+            # paid after the order was cancelled/expired: keep the money visible, never silently confirm
+            payment.status = "refund_needed"
+            audit(session, "payment.paid_after_cancel", {"payment_id": payment.id, "order_id": order.id},
+                  actor="webhook:" + payment.provider)
         audit(session, "payment.paid", {"payment_id": payment.id, "order_id": payment.order_id, "provider": payment.provider},
               actor="webhook:" + payment.provider)
     elif status in FAILED_STATUSES:

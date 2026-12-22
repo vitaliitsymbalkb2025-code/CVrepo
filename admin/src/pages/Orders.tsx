@@ -10,7 +10,8 @@ const NEXT: Record<string, string[]> = {
   shipped: ["delivered"], delivered: [], cancelled: [],
 };
 const FLOW = ["new", "confirmed", "in_production", "shipped", "delivered"];
-const PAY_UA: Record<string, string> = { paid: "Оплачено", pending: "Очікує оплати", failed: "Не пройшла" };
+const OPEN = ["new", "confirmed", "in_production"];
+const PAY_UA: Record<string, string> = { paid: "Оплачено", pending: "Очікує оплати", failed: "Не пройшла", refund_needed: "Потрібне повернення коштів" };
 
 export default function Orders({ initialStatus = "" }: { initialStatus?: string }) {
   const { orders, customers, products, customerById, productById, reload, loading, error } = useData();
@@ -94,6 +95,15 @@ function OrderCard({ id, onClose, onChanged, customer, product }: {
   const order = full && full.id === id ? full : o;
   if (!order) return null;
   const c = customer(order.customer_id);
+  // First come, first served: earlier open orders have the first claim on finished stock
+  const isOpen = OPEN.includes(order.status);
+  const coverage = (productId: number, qty: number) => {
+    const stock = Number(product(productId)?.stock_qty ?? 0);
+    const ahead = orders.filter((x) => x.id < order.id && OPEN.includes(x.status))
+      .flatMap((x) => x.items).filter((i) => i.product_id === productId).reduce((s, i) => s + Number(i.qty), 0);
+    const free = Math.max(stock - ahead, 0);
+    return { have: Math.min(free, qty), make: Math.max(qty - free, 0) };
+  };
   const idx = FLOW.indexOf(order.status);
 
   async function move(status: string) {
@@ -115,7 +125,7 @@ function OrderCard({ id, onClose, onChanged, customer, product }: {
     <Drawer title={`Замовлення #${order.id}`} onClose={onClose}>
       <div className="oc-top"><Badge status={order.status} /><span className="muted">{dateTime(order.created_at)} · {SOURCE_UA[order.source] ?? order.source}</span></div>
 
-      {order.status === "cancelled" ? <p className="banner">Замовлення скасовано.</p> : (
+      {order.status === "cancelled" ? <p className="banner">Замовлення скасовано.{order.payments?.some((x) => x.status === "refund_needed") && " Клієнт уже оплатив: поверніть кошти."}</p> : (
         <ol className="flow" aria-label="Хід виконання">
           {FLOW.map((s, i) => <li key={s} className={i < idx ? "done" : i === idx ? "now" : ""} aria-current={i === idx ? "step" : undefined}>{STATUS_UA[s]}</li>)}
         </ol>
@@ -130,7 +140,10 @@ function OrderCard({ id, onClose, onChanged, customer, product }: {
               return (
                 <tr key={i.id}>
                   <td>{p?.name ?? `#${i.product_id}`}<small className="muted">{p?.sku}</small></td>
-                  <td className="n">{Number(i.qty)} × {uah2(Number(i.unit_price))}</td>
+                  <td className="n">{Number(i.qty)} × {uah2(Number(i.unit_price))}
+                    {isOpen && (() => { const k = coverage(i.product_id, Number(i.qty));
+                      return k.make === 0 ? <small className="stock-ok">є на складі</small>
+                        : <small className="stock-short">{k.have > 0 ? `є ${k.have}, ` : ""}виготовити {k.make}</small>; })()}</td>
                   <td className="n"><b>{uah2(Number(i.qty) * Number(i.unit_price))}</b></td>
                 </tr>
               );

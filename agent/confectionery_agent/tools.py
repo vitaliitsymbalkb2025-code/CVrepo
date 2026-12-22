@@ -229,7 +229,9 @@ def _prepare_order(b: Backend, a: CreateOrder) -> Prepared:
             raise ToolError(f"Unknown SKU '{line.sku}'")
         items.append({"product_id": p["id"], "qty": str(line.qty)})
         total += line.qty * Decimal(p["price"])
-        lines.append(f"  - {p['sku']} {p['name']}: {line.qty} x {p['price']}")
+        free = Decimal(p["available_qty"]) if "available_qty" in p else None
+        hint = "" if free is None or free >= line.qty else f" (вільно {free:f}: решту треба виготовити)"
+        lines.append(f"  - {p['sku']} {p['name']}: {line.qty} x {p['price']}{hint}")
     if len({i["product_id"] for i in items}) != len(items):
         raise ToolError("Each SKU may appear only once")
     summary = f"Створити замовлення для «{customer['name']}»:\n" + "\n".join(lines) + f"\n  Разом: {total:.2f}"
@@ -244,6 +246,11 @@ def _prepare_status(b: Backend, a: UpdateOrderStatus) -> Prepared:
                f"{order['status']} → {a.status}")
     if a.status == "shipped":
         summary += "\n  Увага: відвантаження спише готову продукцію зі складу."
+        for it in order["items"]:
+            stock = Decimal(b.get(f"/products/{it['product_id']}")["stock_qty"])
+            if stock < Decimal(it["qty"]):
+                raise ToolError(f"Не можна відвантажити: на складі {stock:f}, потрібно {it['qty']} (product_id {it['product_id']}). "
+                                "Спочатку створіть партію виробництва або виправте залишок.")
     return Prepared(summary, lambda: b.post(f"/orders/{a.order_id}/status", {"status": a.status}))
 
 
